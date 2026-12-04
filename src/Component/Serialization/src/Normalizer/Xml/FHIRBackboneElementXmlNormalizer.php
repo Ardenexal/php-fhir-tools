@@ -164,6 +164,10 @@ class FHIRBackboneElementXmlNormalizer extends AbstractFHIRNormalizer
                         }
                     }
                     $denormalizedValue = null;
+                } elseif ($meta !== null && $meta->propertyKind === 'scalar' && $meta->isArray) {
+                    // Repeating bool/int/decimal (`array<IntegerPrimitive|int>`): same path as
+                    // FHIRComplexTypeXmlNormalizer, so item ids and extensions survive (#276).
+                    $denormalizedValue = $this->denormalizeScalarArrayFromXml($object, $elementName, $meta, $value, $context);
                 } elseif ($meta !== null && $meta->phpItemClass !== null && $this->denormalizer !== null) {
                     $phpItemClass = $meta->phpItemClass;
                     $items        = $this->unwrapXmlValue($value, 'array');

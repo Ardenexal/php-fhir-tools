@@ -9,7 +9,11 @@ use Ardenexal\FHIRTools\Component\Models\R4\Primitive\DatePrimitive;
 use Ardenexal\FHIRTools\Component\Models\R4\Primitive\DateTimePrimitive;
 use Ardenexal\FHIRTools\Component\Models\R4\Primitive\StringPrimitive;
 use Ardenexal\FHIRTools\Component\Models\R4\Resource\PatientResource;
+use Ardenexal\FHIRTools\Component\Models\R4\Primitive\IntegerPrimitive;
+use Ardenexal\FHIRTools\Component\Models\R4\Resource\TestScript\TestScriptMetadataCapability;
 use Ardenexal\FHIRTools\Component\Models\R4\Resource\TestScriptResource;
+use Ardenexal\FHIRTools\Component\Metadata\Type\FHIRMetadataExtractor;
+use Ardenexal\FHIRTools\Component\Metadata\Type\FHIRSerializedTypeResolver;
 use Ardenexal\FHIRTools\Component\Serialization\Exception\FHIRConformanceViolationException;
 use Ardenexal\FHIRTools\Component\Serialization\FHIRSerializationService;
 use Ardenexal\FHIRTools\Component\Serialization\FhirVersion;
@@ -24,6 +28,8 @@ use Ardenexal\FHIRTools\Component\Serialization\Normalizer\Xml\FHIRPrimitiveType
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Serializer\Encoder\XmlEncoder;
+use Symfony\Component\Serializer\Serializer;
 
 /**
  * A primitive's `id` travels in its JSON `_x` object next to its extensions, and in XML as an `id`
@@ -237,6 +243,43 @@ final class PrimitiveElementIdTest extends TestCase
 
         $fromXml = $this->service->deserialize($xml, TestScriptResource::class);
         self::assertSame(json_decode($json, true), json_decode($this->service->serializeToJson($fromXml), true));
+    }
+
+    /**
+     * The backbone XML normalizer reads a repeating scalar the same way as the complex-type one.
+     * The default service hands backbones to the complex-type normalizer, so this calls it directly.
+     */
+    public function testBackboneXmlNormalizerReadsRepeatingScalarIds(): void
+    {
+        $backbone   = new FHIRBackboneElementXmlNormalizer(new FHIRMetadataExtractor(), new FHIRSerializedTypeResolver());
+        $serializer = new Serializer([
+            $backbone,
+            new FHIRPrimitiveTypeXmlNormalizer(new FHIRMetadataExtractor()),
+        ], [new XmlEncoder()]);
+        $data = (new XmlEncoder())->decode(
+            '<capability><required value="true"/><validated value="false"/>'
+            . '<origin value="1"/><origin id="o2" value="2"/><capabilities value="c"/></capability>',
+            'xml',
+        );
+
+        $capability = $serializer->denormalize($data, TestScriptMetadataCapability::class, 'xml');
+
+        self::assertInstanceOf(TestScriptMetadataCapability::class, $capability);
+        self::assertSame(1, $capability->origin[0]);
+        self::assertInstanceOf(IntegerPrimitive::class, $capability->origin[1]);
+        self::assertSame('o2', $capability->origin[1]->id);
+        self::assertSame(2, $capability->origin[1]->value);
+
+        // A single occurrence decodes as a map, not a list; it used to abort with a TypeError.
+        $single = $serializer->denormalize(
+            (new XmlEncoder())->decode('<capability><origin id="o2" value="2"/></capability>', 'xml'),
+            TestScriptMetadataCapability::class,
+            'xml',
+        );
+        self::assertInstanceOf(TestScriptMetadataCapability::class, $single);
+        self::assertCount(1, $single->origin);
+        self::assertInstanceOf(IntegerPrimitive::class, $single->origin[0]);
+        self::assertSame('o2', $single->origin[0]->id);
     }
 
     /**
