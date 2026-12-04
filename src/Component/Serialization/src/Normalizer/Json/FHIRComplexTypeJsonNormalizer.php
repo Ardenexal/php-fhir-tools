@@ -207,7 +207,7 @@ class FHIRComplexTypeJsonNormalizer extends AbstractFHIRNormalizer
                                 if ($propertyType !== null && !$this->isBuiltinType($propertyType)) {
                                     $denormalizedValue = $this->denormalizer->denormalize($value, $propertyType, 'json', $context);
                                 } else {
-                                    $denormalizedValue = $value;
+                                    $denormalizedValue = $this->jsonScalarProperty($object, $elementName, $propertyType, $value);
                                 }
                             }
                         }
