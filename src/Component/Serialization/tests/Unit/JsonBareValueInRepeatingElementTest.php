@@ -77,14 +77,36 @@ final class JsonBareValueInRepeatingElementTest extends TestCase
     }
 
     /**
-     * An object where an array belongs keeps its "not an Object" wording now that the backbone and
-     * complex-type readers check repeating elements too.
+     * An object where an array belongs is refused with the "not an Object" wording at every level.
+     *
+     * Backbone elements and complex types used to fail with "no supporting normalizer found", and an
+     * object in `extension` was read as a list of its field values: `{"url": "u", "valueString": "y"}`
+     * came back out as `["u", "y"]`.
+     *
+     * @return iterable<string, array{string, string}>
      */
-    public function testAnObjectInARepeatingElementOnABackboneIsRefused(): void
+    public static function objectsInRepeatingElements(): iterable
+    {
+        yield 'backbone element repeating complex' => [
+            '{"resourceType":"Patient","contact":[{"telecom":{"value":"x"}}]}',
+            'The property telecom must be a JSON Array, not an Object (at Patient.contact)',
+        ];
+        yield 'resource extension' => [
+            '{"resourceType":"Patient","extension":{"url":"http://example.org/x","valueString":"y"}}',
+            'The property extension must be a JSON Array, not an Object (at Patient)',
+        ];
+        yield 'complex type extension' => [
+            '{"resourceType":"Patient","name":[{"extension":{"url":"http://example.org/x","valueString":"y"}}]}',
+            'The property extension must be a JSON Array, not an Object (at HumanName)',
+        ];
+    }
+
+    #[DataProvider('objectsInRepeatingElements')]
+    public function testAnObjectInARepeatingElementIsRefused(string $json, string $message): void
     {
         $this->expectException(FHIRConformanceViolationException::class);
-        $this->expectExceptionMessage('The property telecom must be a JSON Array, not an Object (at Patient.contact)');
+        $this->expectExceptionMessage($message);
 
-        FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize('{"resourceType":"Patient","contact":[{"telecom":{"value":"x"}}]}');
+        FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize($json);
     }
 }

@@ -1359,7 +1359,8 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
      * reported only as an opaque "Format error (json)". A bare value reaches the model's `array`
      * property and fails with "Cannot assign string to property … of type array" (#263).
      *
-     * `null` passes: it is not a shape this guard has been asked to judge.
+     * `null` passes. This guard refuses only objects and bare values; a `null` for the whole
+     * element is not refused here.
      *
      * @throws FHIRSerializationException when $value is an object or a bare value rather than a list
      */
