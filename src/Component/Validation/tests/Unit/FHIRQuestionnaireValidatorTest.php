@@ -18,8 +18,10 @@ use Ardenexal\FHIRTools\Component\Models\R4\DataType\QuestionnaireResponseStatus
 use Ardenexal\FHIRTools\Component\Models\R4\Primitive\BooleanPrimitive;
 use Ardenexal\FHIRTools\Component\Models\R4\Primitive\DatePrimitive;
 use Ardenexal\FHIRTools\Component\Models\R4\Primitive\DateTimePrimitive;
+use Ardenexal\FHIRTools\Component\Models\R4\Primitive\DecimalPrimitive;
 use Ardenexal\FHIRTools\Component\Models\R4\Primitive\IntegerPrimitive;
 use Ardenexal\FHIRTools\Component\Models\R4\Primitive\StringPrimitive;
+use Ardenexal\FHIRTools\Component\Models\R4\Primitive\UnsignedIntPrimitive;
 use Ardenexal\FHIRTools\Component\Models\Primitive\FHIRDateTime;
 use Ardenexal\FHIRTools\Component\Models\R4\Resource\Questionnaire\QuestionnaireItem;
 use Ardenexal\FHIRTools\Component\Models\R4\Resource\Questionnaire\QuestionnaireItemEnableWhen;
@@ -34,6 +36,7 @@ use Ardenexal\FHIRTools\Component\Models\R5\Resource\QuestionnaireResponse\Quest
 use Ardenexal\FHIRTools\Component\Models\R5\Resource\QuestionnaireResponseResource as R5QuestionnaireResponseResource;
 use Ardenexal\FHIRTools\Component\Validation\FHIRQuestionnaireConstraint;
 use Ardenexal\FHIRTools\Component\Validation\FHIRQuestionnaireValidator;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class FHIRQuestionnaireValidatorTest extends TestCase
@@ -1077,6 +1080,93 @@ final class FHIRQuestionnaireValidatorTest extends TestCase
 
         self::assertCount(1, $report->errors(), 'value-bound violations are NOT downgraded for in-progress QR');
         self::assertStringContainsString('less than the allowed minimum', $report->errors()[0]->message);
+    }
+
+    /**
+     * A Questionnaire built in memory can carry its minValue/maxValue bounds as IntegerPrimitive or
+     * DecimalPrimitive objects instead of scalars (#258). The bound is read as its value, so an
+     * out-of-range answer is still reported.
+     *
+     * @return iterable<string, array{string, IntegerPrimitive|DecimalPrimitive, int|string, string}>
+     */
+    public static function primitiveBoundProvider(): iterable
+    {
+        yield 'integer above IntegerPrimitive max' => ['integer', new IntegerPrimitive(value: 5), 99, 'greater than the allowed maximum'];
+        yield 'integer below IntegerPrimitive min' => ['integer', new IntegerPrimitive(value: 10), 3, 'less than the allowed minimum'];
+        yield 'decimal above DecimalPrimitive max' => ['decimal', new DecimalPrimitive(value: '2.5'), '2.75', 'greater than the allowed maximum'];
+        yield 'decimal below DecimalPrimitive min' => ['decimal', new DecimalPrimitive(value: '1.5'), '1.25', 'less than the allowed minimum'];
+    }
+
+    #[DataProvider('primitiveBoundProvider')]
+    public function testPrimitiveObjectBoundIsEnforced(string $type, IntegerPrimitive|DecimalPrimitive $bound, int|string $answer, string $expected): void
+    {
+        $extensionName = str_contains($expected, 'maximum') ? 'maxValue' : 'minValue';
+        $questionnaire = new QuestionnaireResource(item: [new QuestionnaireItem(
+            linkId: 'q1',
+            type: new QuestionnaireItemTypeType($type),
+            extension: [new Extension(url: 'http://hl7.org/fhir/StructureDefinition/' . $extensionName, value: $bound)],
+        )]);
+        $response = self::response('completed', new QuestionnaireResponseItem(
+            linkId: 'q1',
+            answer: [new QuestionnaireResponseItemAnswer(value: $answer)],
+        ));
+
+        $report = $this->validator->validate($questionnaire, $response);
+
+        self::assertCount(1, $report->errors());
+        self::assertStringContainsString($expected, $report->errors()[0]->message);
+    }
+
+    /**
+     * An answer that is itself an IntegerPrimitive (an integer with an extension, #207) is read as
+     * its value against a primitive bound, and an in-range answer gives no violation.
+     */
+    public function testPrimitiveObjectAnswerAgainstPrimitiveObjectBounds(): void
+    {
+        $extension     = [new Extension(url: 'http://example.org/StructureDefinition/note', value: new StringPrimitive(value: 'x'))];
+        $questionnaire = new QuestionnaireResource(item: [new QuestionnaireItem(
+            linkId: 'q1',
+            type: new QuestionnaireItemTypeType('integer'),
+            extension: [
+                new Extension(url: 'http://hl7.org/fhir/StructureDefinition/minValue', value: new IntegerPrimitive(value: 1)),
+                new Extension(url: 'http://hl7.org/fhir/StructureDefinition/maxValue', value: new IntegerPrimitive(value: 5)),
+            ],
+        )]);
+
+        $inRange = $this->validator->validate($questionnaire, self::response('completed', new QuestionnaireResponseItem(
+            linkId: 'q1',
+            answer: [new QuestionnaireResponseItemAnswer(value: new IntegerPrimitive(extension: $extension, value: 3))],
+        )));
+        $outOfRange = $this->validator->validate($questionnaire, self::response('completed', new QuestionnaireResponseItem(
+            linkId: 'q1',
+            answer: [new QuestionnaireResponseItemAnswer(value: new IntegerPrimitive(extension: $extension, value: 99))],
+        )));
+
+        self::assertCount(0, $inRange->errors());
+        self::assertCount(1, $outOfRange->errors());
+        self::assertStringContainsString('greater than the allowed maximum', $outOfRange->errors()[0]->message);
+    }
+
+    /**
+     * The maxSize extension is read through the same comparison as minValue/maxValue, so a
+     * DecimalPrimitive limit is enforced too (#258).
+     */
+    public function testPrimitiveObjectMaxSizeIsEnforced(): void
+    {
+        $questionnaire = new QuestionnaireResource(item: [new QuestionnaireItem(
+            linkId: 'q1',
+            type: new QuestionnaireItemTypeType('attachment'),
+            extension: [new Extension(url: 'http://hl7.org/fhir/StructureDefinition/maxSize', value: new DecimalPrimitive(value: '10'))],
+        )]);
+        $response = self::response('completed', new QuestionnaireResponseItem(
+            linkId: 'q1',
+            answer: [new QuestionnaireResponseItemAnswer(value: new Attachment(size: new UnsignedIntPrimitive(value: 20)))],
+        ));
+
+        $report = $this->validator->validate($questionnaire, $response);
+
+        self::assertCount(1, $report->errors());
+        self::assertStringContainsString('exceeds the maximum of 10 bytes', $report->errors()[0]->message);
     }
 
     /**
