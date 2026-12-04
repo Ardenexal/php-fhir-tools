@@ -402,7 +402,7 @@ class FHIRResourceJsonNormalizer extends AbstractFHIRNormalizer
                             self::assertComplexPropertyIsNotNull($elementName, $value, $resolvedType);
                             $denormalizedValue = $denormalizer->denormalize($value, $propertyType, 'json', $context);
                         } else {
-                            $denormalizedValue = $value;
+                            $denormalizedValue = $this->jsonScalarProperty($object, $elementName, $propertyType, $value);
                         }
                     } else {
                         $denormalizedValue = $value;
