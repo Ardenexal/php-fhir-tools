@@ -805,11 +805,18 @@ final class FHIRQuestionnaireValidator implements FHIRQuestionnaireValidatorInte
      */
     private function itemConstraints(object $questionnaireItem): array
     {
-        $constraints = [];
-
-        if (FHIRScalarPrimitive::unwrap($questionnaireItem->maxLength) !== null) {
-            $constraints['maxLength'] = (int) FHIRScalarPrimitive::unwrap($questionnaireItem->maxLength);
-        }
+        // When an item repeats a constraint extension, the last usable value wins; unitOption collects
+        // every one. The result is assembled after the loop so PHPStan keeps the ItemConstraints shape.
+        $minValue         = null;
+        $maxValue         = null;
+        $minLength        = null;
+        $maxDecimalPlaces = null;
+        $regex            = null;
+        $minOccurs        = null;
+        $maxOccurs        = null;
+        $minQuantity      = null;
+        $maxQuantity      = null;
+        $unitOptions      = [];
 
         foreach ($questionnaireItem->extension as $extension) {
             $url   = $extension->url;
@@ -820,56 +827,75 @@ final class FHIRQuestionnaireValidator implements FHIRQuestionnaireValidatorInte
 
             switch ($url) {
                 case self::EXT_MIN_VALUE:
-                    $constraints['minValue'] = $value;
+                    $minValue = $value;
                     break;
                 case self::EXT_MAX_VALUE:
-                    $constraints['maxValue'] = $value;
+                    $maxValue = $value;
                     break;
                 case self::EXT_MIN_LENGTH:
-                    $int = $this->extensionInt($value);
-                    if ($int !== null) {
-                        $constraints['minLength'] = $int;
-                    }
+                    $minLength = $this->extensionInt($value) ?? $minLength;
                     break;
                 case self::EXT_MAX_DECIMAL_PLACES:
-                    $int = $this->extensionInt($value);
-                    if ($int !== null) {
-                        $constraints['maxDecimalPlaces'] = $int;
-                    }
+                    $maxDecimalPlaces = $this->extensionInt($value) ?? $maxDecimalPlaces;
                     break;
                 case self::EXT_REGEX:
-                    $regex = $this->extensionString($value);
-                    if ($regex !== null) {
-                        $constraints['regex'] = $regex;
-                    }
+                    $regex = $this->extensionString($value) ?? $regex;
                     break;
                 case self::EXT_MIN_OCCURS:
-                    $int = $this->extensionInt($value);
-                    if ($int !== null) {
-                        $constraints['minOccurs'] = $int;
-                    }
+                    $minOccurs = $this->extensionInt($value) ?? $minOccurs;
                     break;
                 case self::EXT_MAX_OCCURS:
-                    $int = $this->extensionInt($value);
-                    if ($int !== null) {
-                        $constraints['maxOccurs'] = $int;
-                    }
+                    $maxOccurs = $this->extensionInt($value) ?? $maxOccurs;
                     break;
                 case self::EXT_MIN_QUANTITY:
-                    $constraints['minQuantity'] = $value;
+                    $minQuantity = $value;
                     break;
                 case self::EXT_MAX_QUANTITY:
-                    $constraints['maxQuantity'] = $value;
+                    $maxQuantity = $value;
                     break;
                 case self::EXT_UNIT_OPTION:
                     $coding = $this->codingParts($value);
                     if ($coding !== null) {
-                        $options                   = $constraints['unitOption'] ?? [];
-                        $options[]                 = $coding;
-                        $constraints['unitOption'] = $options;
+                        $unitOptions[] = $coding;
                     }
                     break;
             }
+        }
+
+        $constraints = [];
+
+        if ($minValue !== null) {
+            $constraints['minValue'] = $minValue;
+        }
+        if ($maxValue !== null) {
+            $constraints['maxValue'] = $maxValue;
+        }
+        if ($minLength !== null) {
+            $constraints['minLength'] = $minLength;
+        }
+        if (FHIRScalarPrimitive::unwrap($questionnaireItem->maxLength) !== null) {
+            $constraints['maxLength'] = (int) FHIRScalarPrimitive::unwrap($questionnaireItem->maxLength);
+        }
+        if ($maxDecimalPlaces !== null) {
+            $constraints['maxDecimalPlaces'] = $maxDecimalPlaces;
+        }
+        if ($regex !== null) {
+            $constraints['regex'] = $regex;
+        }
+        if ($minOccurs !== null) {
+            $constraints['minOccurs'] = $minOccurs;
+        }
+        if ($maxOccurs !== null) {
+            $constraints['maxOccurs'] = $maxOccurs;
+        }
+        if ($minQuantity !== null) {
+            $constraints['minQuantity'] = $minQuantity;
+        }
+        if ($maxQuantity !== null) {
+            $constraints['maxQuantity'] = $maxQuantity;
+        }
+        if ($unitOptions !== []) {
+            $constraints['unitOption'] = $unitOptions;
         }
 
         return $constraints;

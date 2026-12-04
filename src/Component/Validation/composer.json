@@ -13,9 +13,9 @@
     "prefer-stable": true,
     "require": {
         "php": ">=8.3",
-        "ardenexal/fhir-metadata": "^0.8",
-        "ardenexal/fhir-models": "^0.8",
-        "ardenexal/fhir-path": "^0.8",
+        "ardenexal/fhir-metadata": "^0.8.1",
+        "ardenexal/fhir-models": "^0.8.1",
+        "ardenexal/fhir-path": "^0.8.1",
         "brick/date-time": "^0.9.0",
         "symfony/property-access": "^6.4|^7.4|^8.1",
         "symfony/validator": "^6.4|^7.4|^8.1"
@@ -49,6 +49,6 @@
         }
     },
     "require-dev": {
-        "ardenexal/fhir-http-client": "^0.8"
+        "ardenexal/fhir-http-client": "^0.8.1"
     }
 }
