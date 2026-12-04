@@ -197,7 +197,38 @@ final class FHIRValidationServiceIntegrationTest extends TestCase
     }
 
     /**
-     * A JSON `integer` element that is not a choice is reported as a `valueInteger` is (#270).
+     * A `positiveInt` or `unsignedInt` choice gets the findings a `valueInteger` gets (#271).
+     *
+     * @return iterable<string, array{string, string, list<string>}>
+     */
+    public static function malformedJsonWrappedIntegers(): iterable
+    {
+        $notANumber = 'parameter[0].value — Error parsing JSON: the primitive value must be a number';
+
+        yield 'positiveInt string'         => ['valuePositiveInt', '"abc"', [$notANumber, "parameter[0].value — The value 'abc' is not a valid integer"]];
+        yield 'positiveInt numeric string' => ['valuePositiveInt', '"5"', [$notANumber]];
+        yield 'unsignedInt boolean'        => ['valueUnsignedInt', 'true', [$notANumber, "parameter[0].value — The value 'true' is not a valid integer"]];
+        yield 'unsignedInt beyond 64 bits' => ['valueUnsignedInt', '1e20', ["parameter[0].value — The value '1.0e+20' is not a valid integer"]];
+    }
+
+    /**
+     * @param list<string> $expected
+     */
+    #[DataProvider('malformedJsonWrappedIntegers')]
+    public function testMalformedJsonPositiveOrUnsignedIntIsReportedAsAnInteger(string $key, string $json, array $expected): void
+    {
+        $resource = FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize(
+            '{"resourceType":"Parameters","parameter":[{"name":"count","' . $key . '":' . $json . '}]}',
+        );
+        $report = OracleValidationServiceFactory::create(FhirVersion::R4)->validate($resource);
+
+        $findings = array_map(static fn ($v): string => $v->path . ' — ' . $v->message, $report->errors());
+
+        self::assertSame($expected, $findings);
+    }
+
+    /**
+     * A JSON `integer` element that is not a choice is reported the same way as a `valueInteger` (#270).
      *
      * @return iterable<string, array{string, list<string>}>
      */
@@ -228,7 +259,7 @@ final class FHIRValidationServiceIntegrationTest extends TestCase
     }
 
     /**
-     * A JSON `boolean` element that is not a choice is reported as a `valueBoolean` is (#270).
+     * A JSON `boolean` element that is not a choice is reported the same way as a `valueBoolean` (#270).
      */
     public function testMalformedJsonPlainBooleanIsReportedAsABoolean(): void
     {
