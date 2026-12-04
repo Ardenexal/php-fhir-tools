@@ -100,9 +100,7 @@ class FHIRBackboneElementJsonNormalizer extends AbstractFHIRNormalizer
                             $denormalizedValue = $this->denormalizer->denormalize($value, $phpType, 'json', $context);
                         } else {
                             $this->recordMalformedScalar($object, $propertyName, $phpType, $value, 'json');
-                            $denormalizedValue = ($fhirType === 'decimal' || $fhirType === 'http://hl7.org/fhirpath/System.Decimal') && is_numeric($value)
-                                ? self::decimalToLexicalString($value)
-                                : $value;
+                            $denormalizedValue = self::jsonChoiceScalar($value, $phpType, $fhirType);
                         }
 
                         self::modelAccessor()->writeValue($object, $propertyName, $denormalizedValue);
