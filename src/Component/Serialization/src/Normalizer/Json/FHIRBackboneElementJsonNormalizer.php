@@ -97,6 +97,7 @@ class FHIRBackboneElementJsonNormalizer extends AbstractFHIRNormalizer
                         $this->assertJsonChoiceVariantShape($elementName, $phpType, $value, $type);
 
                         if ($this->denormalizer !== null && !$this->isBuiltinType($phpType)) {
+                            $value             = $this->jsonWrappedIntegerScalar($object, $propertyName, $fhirType, $value);
                             $denormalizedValue = $this->denormalizer->denormalize($value, $phpType, 'json', $context);
                         } else {
                             $this->recordMalformedScalar($object, $propertyName, $phpType, $value, 'json');
