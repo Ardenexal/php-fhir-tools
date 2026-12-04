@@ -1342,9 +1342,14 @@ final class FHIRQuestionnaireValidator implements FHIRQuestionnaireValidatorInte
      * Maps an answer value to an orderable scalar for the relational operators: floats for
      * numerics and Quantity magnitudes, strings for date/time/string primitives (ISO formats
      * order lexicographically). Booleans, Codings, and References have no ordering.
+     *
+     * Integer and decimal wrappers (IntegerPrimitive, DecimalPrimitive) are read as their value
+     * first, so a bound or answer compares the same whether it is a wrapper or a scalar (#258).
      */
     private function comparableValue(mixed $value): float|string|null
     {
+        $value = FHIRScalarPrimitive::unwrap($value);
+
         if (\is_bool($value)) {
             return null;
         }

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- [Validation] `FHIRQuestionnaireValidator` now enforces a `minValue` or `maxValue` bound held as an `IntegerPrimitive` or `DecimalPrimitive`, as a Questionnaire built in memory can carry it. It used to skip such a bound, so an answer of 99 passed a `maxValue` of 5. Integer answers held as `IntegerPrimitive` are compared by their value the same way (#258)
+
 ## [0.8.0] - 2026-11-25
 
 ### Added
