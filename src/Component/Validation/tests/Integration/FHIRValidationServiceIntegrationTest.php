@@ -15,6 +15,7 @@ use Ardenexal\FHIRTools\Component\Validation\FHIRValidationService;
 use Ardenexal\FHIRTools\Component\Validation\Tests\Integration\Fixture\CountConstraintFixture;
 use Ardenexal\FHIRTools\Component\Validation\Tests\Integration\Fixture\ProfileConstraintFixture;
 use Ardenexal\FHIRTools\Component\Validation\Validator\FHIRProfileConstraintValidator;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\PropertyAccess\PropertyAccess;
 use Symfony\Component\Validator\Constraint;
@@ -130,6 +131,38 @@ final class FHIRValidationServiceIntegrationTest extends TestCase
             "The Extension 'http://hl7.org/fhir/StructureDefinition/iso21090-EN-representation' definition allows for the types [code] but found type string",
             $messages,
         );
+    }
+
+    /**
+     * A `valueBoolean` that is not a boolean is reported once, as a boolean, from either format. The
+     * JSON reader used to keep `"abc"` as a PHP string, which is how the `decimal` variant is stored,
+     * so it was reported a second time as a malformed decimal (#231).
+     *
+     * @return iterable<string, array{string, string}>
+     */
+    public static function malformedChoiceScalarProvider(): iterable
+    {
+        yield 'JSON valueBoolean' => [
+            '{"resourceType":"Parameters","parameter":[{"name":"patient-sms","valueBoolean":"abc"}]}',
+            "Boolean values must be 'true' or 'false'",
+        ];
+
+        yield 'XML valueBoolean' => [
+            '<Parameters xmlns="http://hl7.org/fhir"><parameter><name value="patient-sms"/>'
+                . '<valueBoolean value="abc"/></parameter></Parameters>',
+            "Boolean values must be 'true' or 'false'",
+        ];
+    }
+
+    #[DataProvider('malformedChoiceScalarProvider')]
+    public function testMalformedChoiceScalarIsReportedOnlyAsItsOwnType(string $payload, string $expected): void
+    {
+        $resource = FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize($payload);
+        $report   = OracleValidationServiceFactory::create(FhirVersion::R4)->validate($resource);
+
+        $findings = array_map(static fn ($v): string => $v->path . ' — ' . $v->message, $report->errors());
+
+        self::assertSame(['parameter[0].value — ' . $expected], $findings);
     }
 
     public function testBuiltInCountViolationLandsInErrorBucket(): void

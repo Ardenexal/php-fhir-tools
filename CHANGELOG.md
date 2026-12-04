@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - [Validation] `FHIRQuestionnaireValidator` now enforces a `minValue`, `maxValue` or `maxSize` limit held as an `IntegerPrimitive` or `DecimalPrimitive`, as in a Questionnaire built in memory. Such a limit used to be skipped, so an answer of 99 passed a `maxValue` of 5. An integer answer held as an `IntegerPrimitive` is compared by its value too (#258)
+- [Serialization] A JSON `valueBoolean` holding something other than `true` or `false`, such as `"abc"` or `1`, is now read as a boolean, as XML already was. Validation used to report `"abc"` a second time as `The value 'abc' is not a valid decimal`, and serializing wrote it back as `valueDecimal`, or `1` as `valueInteger` (#231)
 
 ## [0.8.0] - 2026-11-25
 

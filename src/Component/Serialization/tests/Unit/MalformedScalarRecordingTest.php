@@ -141,6 +141,40 @@ final class MalformedScalarRecordingTest extends TestCase
         self::assertSame([], MalformedPrimitiveRecorder::forObject($parameters->parameter[1]));
     }
 
+    /**
+     * A choice tells its scalar variants apart by PHP type, so a JSON `valueBoolean` that is not a
+     * boolean is still stored as a `bool`, as the XML reader stores one. Kept as decoded, `"abc"` read
+     * as the decimal variant and `1` as the integer variant, in validation and when written back (#231).
+     *
+     * @return iterable<string, array{string, string, bool}>
+     */
+    public static function malformedJsonBooleans(): iterable
+    {
+        yield 'string'        => ['"abc"', '"abc"', false];
+        yield 'quoted true'   => ['"true"', '"true"', true];
+        yield 'number'        => ['1', '1', true];
+    }
+
+    #[DataProvider('malformedJsonBooleans')]
+    public function testMalformedJsonBooleanStaysTheBooleanVariant(string $json, string $recorded, bool $stored): void
+    {
+        $service    = FHIRSerializationService::createDefault(FhirVersion::R4);
+        $parameters = $service->deserialize(
+            '{"resourceType":"Parameters","parameter":[{"name":"b","valueBoolean":' . $json . '}]}',
+        );
+
+        self::assertIsObject($parameters);
+        self::assertEquals(
+            [new MalformedPrimitive('value', MalformedPrimitive::KIND_BOOLEAN, $recorded)],
+            MalformedPrimitiveRecorder::forObject($parameters->parameter[0]),
+        );
+        self::assertSame($stored, $parameters->parameter[0]->value);
+        self::assertSame(
+            '{"resourceType":"Parameters","parameter":[{"name":"b","valueBoolean":' . ($stored ? 'true' : 'false') . '}]}',
+            $service->serializeToJson($parameters),
+        );
+    }
+
     private function xmlParameter(string $valueElement): object
     {
         $parameters = FHIRSerializationService::createDefault(FhirVersion::R5)->deserialize(

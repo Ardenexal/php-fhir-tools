@@ -965,6 +965,37 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
         }
     }
 
+    /**
+     * The value a JSON choice element with a scalar variant is stored as.
+     *
+     * A choice property tells its scalar variants apart by PHP type alone: `bool` is `boolean`, `int`
+     * is `integer`, and a `string` is `decimal`. So a `valueBoolean` must be held as a `bool`, or it
+     * stops being a boolean. Kept as decoded, `"valueBoolean": "abc"` read as the decimal variant:
+     * validation reported it as a malformed decimal as well as a malformed boolean (#231), and it was
+     * written back out as `valueDecimal`. `"valueBoolean": 1` was written back as `valueInteger`.
+     *
+     * A non-boolean value is converted the way the XML reader converts one, after
+     * {@see recordMalformedScalar()} has kept the original text for validation to report.
+     *
+     * An `integer` value is left as decoded. `recordMalformedScalar()` records nothing for a JSON
+     * integer, so converting `"abc"` to `0` would hide the error instead of moving it.
+     *
+     * @param string $phpType  the variant's PHP type
+     * @param string $fhirType the variant's FHIR type
+     */
+    protected static function jsonChoiceScalar(mixed $value, string $phpType, string $fhirType): mixed
+    {
+        if ($phpType === 'bool' && $value !== null && !is_bool($value)) {
+            return filter_var($value, FILTER_VALIDATE_BOOLEAN);
+        }
+
+        if (($fhirType === 'decimal' || $fhirType === 'http://hl7.org/fhirpath/System.Decimal') && is_numeric($value)) {
+            return self::decimalToLexicalString($value);
+        }
+
+        return $value;
+    }
+
     // -------------------------------------------------------------------------
     // Primitive value validation (used by FHIRPrimitiveType{Json,Xml}Normalizer)
     // -------------------------------------------------------------------------
