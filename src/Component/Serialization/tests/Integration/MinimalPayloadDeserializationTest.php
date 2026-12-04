@@ -170,6 +170,28 @@ final class MinimalPayloadDeserializationTest extends TestCase
     }
 
     /**
+     * A resource element with no children decodes to an empty string, not an array, and used to
+     * fail with "no supporting normalizer found".
+     */
+    #[DataProvider('emptyResourceXml')]
+    public function testXmlResourceWithNoChildrenDeserializes(string $xml): void
+    {
+        $patient = FHIRSerializationService::createDefault()->deserializeFromXml($xml, PatientResource::class);
+
+        self::assertInstanceOf(PatientResource::class, $patient);
+        self::assertNull($patient->birthDate);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function emptyResourceXml(): iterable
+    {
+        yield 'self-closing' => ['<Patient xmlns="http://hl7.org/fhir"/>'];
+        yield 'whitespace only' => ["<Patient xmlns=\"http://hl7.org/fhir\">\n  </Patient>"];
+    }
+
+    /**
      * Defaults are matched by constructor *parameter name*, resolved across the whole class
      * hierarchy. CDA subclasses re-declare inherited elements as non-promoted passthrough parameters
      * forwarded via `parent::__construct()`, so a child-only lookup already finds these. It is the

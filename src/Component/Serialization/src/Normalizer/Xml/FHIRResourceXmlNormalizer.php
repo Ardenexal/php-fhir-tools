@@ -107,6 +107,12 @@ class FHIRResourceXmlNormalizer extends AbstractFHIRNormalizer
     {
         $fhirContext = FHIRSerializationContext::fromSymfonyContext($context);
 
+        // A resource with no child elements, `<Patient xmlns="http://hl7.org/fhir"/>`, decodes to an
+        // empty string rather than an array.
+        if (self::isEmptyXmlElement($data)) {
+            $data = [];
+        }
+
         if (!is_array($data)) {
             throw new NotNormalizableValueException('Expected array, got ' . gettype($data));
         }
@@ -139,7 +145,8 @@ class FHIRResourceXmlNormalizer extends AbstractFHIRNormalizer
             return false;
         }
 
-        if (!is_array($data)) {
+        // An empty resource element still claims its type; see denormalize().
+        if (!is_array($data) && !self::isEmptyXmlElement($data)) {
             return false;
         }
 
@@ -236,7 +243,12 @@ class FHIRResourceXmlNormalizer extends AbstractFHIRNormalizer
                 continue;
             }
 
-            if (is_array($value)) {
+            if (is_array($value) && ($meta?->propertyKind === 'primitive' || $meta?->propertyKind === 'scalar')) {
+                $normalizedArray = $this->normalizePrimitiveArrayForXml($value, $context, $fhirContext->includeExtensions);
+                if ($normalizedArray !== null) {
+                    $data[$xmlKey] = $normalizedArray;
+                }
+            } elseif (is_array($value)) {
                 $normalizedArray = $this->normalizeArrayForXML($value, $fhirContext, $context);
                 if ($normalizedArray !== null) {
                     $data[$xmlKey] = $normalizedArray;

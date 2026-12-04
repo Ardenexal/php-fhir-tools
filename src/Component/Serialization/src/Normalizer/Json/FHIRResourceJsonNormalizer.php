@@ -236,7 +236,7 @@ class FHIRResourceJsonNormalizer extends AbstractFHIRNormalizer
             }
 
             if (is_array($value)) {
-                $normalizedArray = $this->normalizeArrayWithExtensions($value, $jsonKey, $fhirContext, $context);
+                $normalizedArray = $this->normalizeArrayWithExtensions($value, $jsonKey, $fhirContext, $context, $meta);
                 if ($normalizedArray !== null) {
                     $data[$jsonKey] = $normalizedArray['values'];
                     if (isset($normalizedArray['underscore'])) {

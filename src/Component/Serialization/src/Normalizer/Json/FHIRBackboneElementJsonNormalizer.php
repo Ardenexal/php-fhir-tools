@@ -254,8 +254,8 @@ class FHIRBackboneElementJsonNormalizer extends AbstractFHIRNormalizer
                 }
             }
 
-            if ($meta?->propertyKind === 'primitive' && is_array($value)) {
-                $normalizedArray = $this->normalizeArrayWithExtensions($value, $jsonKey, $fhirContext, $context);
+            if (($meta?->propertyKind === 'primitive' || $meta?->propertyKind === 'scalar') && is_array($value)) {
+                $normalizedArray = $this->normalizeArrayWithExtensions($value, $jsonKey, $fhirContext, $context, $meta);
                 if ($normalizedArray !== null) {
                     $data[$jsonKey] = $normalizedArray['values'];
                     if (isset($normalizedArray['underscore'])) {

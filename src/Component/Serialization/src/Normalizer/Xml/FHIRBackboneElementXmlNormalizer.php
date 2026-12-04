@@ -323,7 +323,12 @@ class FHIRBackboneElementXmlNormalizer extends AbstractFHIRNormalizer
                 continue;
             }
 
-            if ($this->isPrimitiveWithExtensions($value)) {
+            if (is_array($value) && ($meta?->propertyKind === 'primitive' || $meta?->propertyKind === 'scalar')) {
+                $normalizedValue = $this->normalizePrimitiveArrayForXml($value, $context, $includeExtensions);
+                if ($normalizedValue !== null) {
+                    $data[$xmlKey] = $normalizedValue;
+                }
+            } elseif ($this->isPrimitiveWithExtensions($value)) {
                 $normalizedValue = $this->normalizePrimitiveWithExtensions($value, 'xml', $context, $includeExtensions);
                 if ($normalizedValue !== null) {
                     $data[$xmlKey] = $normalizedValue;

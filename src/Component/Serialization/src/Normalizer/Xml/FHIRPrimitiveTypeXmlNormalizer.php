@@ -159,6 +159,13 @@ class FHIRPrimitiveTypeXmlNormalizer extends AbstractFHIRNormalizer
             $extensions = (is_array($raw) && !array_is_list($raw)) ? [$raw] : $raw;
         }
 
-        return $this->createPrimitiveInstance($type, $value, $extensions, 'xml', $context);
+        $instance = $this->createPrimitiveInstance($type, $value, $extensions, 'xml', $context);
+
+        // `<given id="g2" value="b"/>`: the element's `id` attribute (#276).
+        if (is_object($instance) && isset($data['id']) && is_string($data['id'])) {
+            self::modelAccessor()->writeValue($instance, 'id', $data['id']);
+        }
+
+        return $instance;
     }
 }

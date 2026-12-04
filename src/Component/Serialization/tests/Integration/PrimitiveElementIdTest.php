@@ -9,6 +9,8 @@ use Ardenexal\FHIRTools\Component\Models\R4\Primitive\DatePrimitive;
 use Ardenexal\FHIRTools\Component\Models\R4\Primitive\DateTimePrimitive;
 use Ardenexal\FHIRTools\Component\Models\R4\Primitive\StringPrimitive;
 use Ardenexal\FHIRTools\Component\Models\R4\Resource\PatientResource;
+use Ardenexal\FHIRTools\Component\Models\R4\Resource\TestScriptResource;
+use Ardenexal\FHIRTools\Component\Serialization\Exception\FHIRConformanceViolationException;
 use Ardenexal\FHIRTools\Component\Serialization\FHIRSerializationService;
 use Ardenexal\FHIRTools\Component\Serialization\FhirVersion;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -16,8 +18,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * A primitive's `id` travels in its JSON `_x` object, next to its extensions, and must survive a
- * read and a write. An `_x` object with only an `id` is a whole element on its own (#276).
+ * A primitive's `id` travels in its JSON `_x` object next to its extensions, and in XML as an `id`
+ * attribute; it must survive a read and a write in both. An element with only an `id` is a whole
+ * element on its own (#276).
  */
 #[CoversClass(FHIRSerializationService::class)]
 final class PrimitiveElementIdTest extends TestCase
@@ -153,7 +156,7 @@ final class PrimitiveElementIdTest extends TestCase
 
     /**
      * The XML writer carries the id as an attribute, so an id-only item is never written as an
-     * empty `<given/>`. Reading the attribute back from XML is not supported yet.
+     * empty `<given/>`.
      */
     public function testXmlWriterCarriesIdAsAttribute(): void
     {
@@ -163,6 +166,93 @@ final class PrimitiveElementIdTest extends TestCase
 
         self::assertStringContainsString('<name><given value="a"/><given id="g2"/></name>', $xml);
         self::assertStringContainsString('<birthDate id="b1" value="2000-01-01"/>', $xml);
+    }
+
+    /**
+     * Each XML input reads to the JSON members shown, and writes back to the same XML.
+     *
+     * @return iterable<string, array{string, string}>
+     */
+    public static function xmlProvider(): iterable
+    {
+        yield 'single-valued' => ['<birthDate id="b1" value="2000-01-01"/>', '"birthDate":"2000-01-01","_birthDate":{"id":"b1"}'];
+        yield 'single-valued, id only' => ['<birthDate id="b1"/>', '"_birthDate":{"id":"b1"}'];
+        yield 'scalar primitive' => ['<active id="a1" value="true"/>', '"active":true,"_active":{"id":"a1"}'];
+        yield 'scalar primitive, id only' => ['<active id="a1"/>', '"_active":{"id":"a1"}'];
+        yield 'scalar choice' => ['<deceasedBoolean id="d1" value="true"/>', '"deceasedBoolean":true,"_deceasedBoolean":{"id":"d1"}'];
+        yield 'integer choice' => ['<multipleBirthInteger id="m1" value="2"/>', '"multipleBirthInteger":2,"_multipleBirthInteger":{"id":"m1"}'];
+        yield 'choice, id only' => ['<deceasedDateTime id="d1"/>', '"_deceasedDateTime":{"id":"d1"}'];
+        yield 'repeating' => ['<name><given value="a"/><given id="g2" value="b"/></name>', '"name":[{"given":["a","b"],"_given":[null,{"id":"g2"}]}]'];
+        yield 'repeating, id only' => ['<name><given value="a"/><given id="g2"/></name>', '"name":[{"given":["a",null],"_given":[null,{"id":"g2"}]}]'];
+        yield 'complex-type child, id only' => ['<name><family id="f1"/></name>', '"name":[{"_family":{"id":"f1"}}]'];
+    }
+
+    #[DataProvider('xmlProvider')]
+    public function testXmlReadsAndWritesId(string $elements, string $jsonMembers): void
+    {
+        $xml     = '<Patient xmlns="http://hl7.org/fhir">' . $elements . '</Patient>';
+        $patient = $this->service->deserialize($xml, PatientResource::class);
+        self::assertInstanceOf(PatientResource::class, $patient);
+
+        self::assertSame(
+            json_decode('{"resourceType":"Patient",' . $jsonMembers . '}', true),
+            json_decode($this->service->serializeToJson($patient), true),
+        );
+        self::assertStringContainsString($xml, $this->service->serializeToXml($patient));
+    }
+
+    /**
+     * A repeating boolean/integer/decimal, such as `origin`, holds native scalars; an item with an
+     * `id` or extension becomes its wrapper, in JSON and in XML.
+     */
+    public function testRepeatingScalarPrimitiveKeepsIdAndExtensions(): void
+    {
+        $json = '{"resourceType":"TestScript","url":"u","name":"n","status":"draft","metadata":{"capability":[{'
+            . '"required":true,"validated":false,"origin":[1,2,null],'
+            . '"_origin":[null,{"id":"o2"},{"extension":' . self::EXTENSION . '}],"capabilities":"c"}]}}';
+
+        $script = $this->service->deserialize($json, TestScriptResource::class);
+        self::assertInstanceOf(TestScriptResource::class, $script);
+        self::assertSame(json_decode($json, true), json_decode($this->service->serializeToJson($script), true));
+
+        $xml = $this->service->serializeToXml($script);
+        self::assertStringContainsString('<origin value="1"/><origin id="o2" value="2"/><origin><extension url="http://example.org/x">', $xml);
+
+        $fromXml = $this->service->deserialize($xml, TestScriptResource::class);
+        self::assertSame(json_decode($json, true), json_decode($this->service->serializeToJson($fromXml), true));
+    }
+
+    /**
+     * With extensions excluded, an XML repeating item left with nothing to write is dropped, not
+     * written as an empty element.
+     */
+    public function testXmlWithoutExtensionsDropsItemsLeftEmpty(): void
+    {
+        $patient = $this->read('"name":[{"given":["a",null],"_given":[null,{"extension":' . self::EXTENSION . '}]}]');
+
+        $xml = $this->service->serializeToXml($patient, ['fhir_include_extensions' => false]);
+
+        self::assertStringContainsString('<name><given value="a"/></name>', $xml);
+    }
+
+    /**
+     * An `id` in `_x` is read as an element's `id` is elsewhere: a number or boolean as text, and an
+     * object or array refused.
+     */
+    public function testNonStringIdIsCastToText(): void
+    {
+        $patient = $this->read('"birthDate":"2000-01-01","_birthDate":{"id":5}');
+
+        self::assertInstanceOf(DatePrimitive::class, $patient->birthDate);
+        self::assertSame('5', $patient->birthDate->id);
+    }
+
+    public function testObjectIdIsRefused(): void
+    {
+        $this->expectException(FHIRConformanceViolationException::class);
+        $this->expectExceptionMessage('The property id must be a simple value, not an Object (at string)');
+
+        $this->read('"name":[{"given":["a"],"_given":[{"id":{"x":1}}]}]');
     }
 
     private function read(string $members): PatientResource
