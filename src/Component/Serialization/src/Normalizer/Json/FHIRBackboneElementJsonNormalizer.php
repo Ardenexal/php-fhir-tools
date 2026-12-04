@@ -94,6 +94,8 @@ class FHIRBackboneElementJsonNormalizer extends AbstractFHIRNormalizer
                     [$propertyName, $phpType, $fhirType] = $choiceMapping;
 
                     if (self::modelAccessor()->hasProperty($type, $propertyName)) {
+                        $this->assertJsonChoiceVariantShape($elementName, $phpType, $value, $type);
+
                         if ($this->denormalizer !== null && !$this->isBuiltinType($phpType)) {
                             $denormalizedValue = $this->denormalizer->denormalize($value, $phpType, 'json', $context);
                         } else {
@@ -109,6 +111,8 @@ class FHIRBackboneElementJsonNormalizer extends AbstractFHIRNormalizer
                 }
 
                 if ($hasProperty) {
+                    self::assertJsonPrimitivePropertyShape($metaMap[$elementName] ?? null, $elementName, $value, $type);
+
                     if ($elementName === 'extension' || $elementName === 'modifierExtension') {
                         $denormalizedValue = is_array($value)
                             ? array_values($this->denormalizeExtensionArray(array_values($value), 'json', $context))

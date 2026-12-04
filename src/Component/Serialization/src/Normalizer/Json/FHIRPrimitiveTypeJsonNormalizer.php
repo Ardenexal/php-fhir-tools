@@ -124,6 +124,10 @@ class FHIRPrimitiveTypeJsonNormalizer extends AbstractFHIRNormalizer
         $value      = null;
         $extensions = null;
 
+        // A FHIR JSON document never reaches here with an array: the resource, complex-type and
+        // backbone normalizers refuse an object or array in a primitive before calling this
+        // (AbstractFHIRNormalizer::assertPrimitiveIsSimpleValue, #230). These two fallbacks serve
+        // only direct callers that pass a `value`/`extension` map.
         if (isset($data['value'])) {
             $value = $data['value'];
         } elseif (count($data) === 1 && !isset($data['extension'])) {

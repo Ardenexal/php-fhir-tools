@@ -163,6 +163,8 @@ class FHIRComplexTypeJsonNormalizer extends AbstractFHIRNormalizer
                     [$propertyName, $phpType, $fhirType] = $choiceMapping;
 
                     if (self::modelAccessor()->hasProperty($resolvedType, $propertyName)) {
+                        $this->assertJsonChoiceVariantShape($elementName, $phpType, $value, $resolvedType);
+
                         if ($this->denormalizer !== null && !$this->isBuiltinType($phpType)) {
                             $denormalizedValue = $this->denormalizer->denormalize($value, $phpType, 'json', $context);
                         } else {
@@ -179,6 +181,7 @@ class FHIRComplexTypeJsonNormalizer extends AbstractFHIRNormalizer
 
                 if ($hasProperty) {
                     $meta = $metaMap[$elementName] ?? null;
+                    self::assertJsonPrimitivePropertyShape($meta, $elementName, $value, $resolvedType);
 
                     if ($this->denormalizer !== null) {
                         if ($meta !== null && $meta->propertyKind === 'primitive') {

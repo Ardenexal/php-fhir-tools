@@ -320,6 +320,8 @@ class FHIRResourceJsonNormalizer extends AbstractFHIRNormalizer
                     [$propertyName, $phpType, $fhirType] = $choiceMapping;
 
                     if (self::modelAccessor()->hasProperty($resolvedType, $propertyName)) {
+                        $this->assertJsonChoiceVariantShape($elementName, $phpType, $value, $resolvedType);
+
                         if ($this->denormalizer !== null && !$this->isBuiltinType($phpType)) {
                             $denormalizedValue = $this->denormalizer->denormalize($value, $phpType, 'json', $context);
                         } else {
@@ -337,6 +339,7 @@ class FHIRResourceJsonNormalizer extends AbstractFHIRNormalizer
                 if ($hasProperty) {
                     $meta         = $metaMap[$elementName] ?? null;
                     $phpItemClass = $meta?->phpItemClass;
+                    self::assertJsonPrimitivePropertyShape($meta, $elementName, $value, $resolvedType);
 
                     // is_array($value) leads each array branch so PHPStan keeps $value's array type for
                     // the later array branches (trailing is_array would narrow it to mixed~array there).
