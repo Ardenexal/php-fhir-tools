@@ -266,6 +266,93 @@ final class MalformedScalarRecordingTest extends TestCase
         self::assertSame(0, $patient->extension[0]->value);
     }
 
+    /**
+     * A JSON `valuePositiveInt` or `valueUnsignedInt` is held in its primitive wrapper, not as an `int`,
+     * but its value is read the way a `valueInteger` is (#271). Held as decoded, `"abc"` and `true`
+     * fail the whole document, `"5"` passes without a finding, and `1e20` wraps around on the cast.
+     *
+     * @return iterable<string, array{string, string, list<MalformedPrimitive>, int}>
+     */
+    public static function malformedJsonWrappedIntegers(): iterable
+    {
+        $notANumber = static fn (string $json): MalformedPrimitive => new MalformedPrimitive('value', MalformedPrimitive::KIND_NOT_JSON_NUMBER, $json);
+
+        foreach (['valuePositiveInt', 'valueUnsignedInt'] as $key) {
+            yield $key . ' string'         => [$key, '"abc"', [$notANumber('"abc"'), new MalformedPrimitive('value', MalformedPrimitive::KIND_INTEGER, 'abc')], 0];
+            yield $key . ' numeric string' => [$key, '"5"', [$notANumber('"5"')], 5];
+            yield $key . ' boolean'        => [$key, 'true', [$notANumber('true'), new MalformedPrimitive('value', MalformedPrimitive::KIND_INTEGER, 'true')], 1];
+            yield $key . ' fraction'       => [$key, '1.5', [new MalformedPrimitive('value', MalformedPrimitive::KIND_INTEGER, '1.5')], 1];
+            yield $key . ' zero fraction'  => [$key, '1.0', [new MalformedPrimitive('value', MalformedPrimitive::KIND_INTEGER, '1.0')], 1];
+            yield $key . ' beyond 64 bits' => [$key, '1e20', [new MalformedPrimitive('value', MalformedPrimitive::KIND_INTEGER, '1.0e+20')], PHP_INT_MAX];
+        }
+    }
+
+    /**
+     * @param list<MalformedPrimitive> $recorded
+     */
+    #[DataProvider('malformedJsonWrappedIntegers')]
+    public function testMalformedJsonPositiveOrUnsignedIntIsRecordedAndStaysInItsWrapper(string $key, string $json, array $recorded, int $stored): void
+    {
+        $service    = FHIRSerializationService::createDefault(FhirVersion::R4);
+        $parameters = $service->deserialize(
+            '{"resourceType":"Parameters","parameter":[{"name":"i","' . $key . '":' . $json . '}]}',
+        );
+
+        self::assertIsObject($parameters);
+        self::assertEquals($recorded, MalformedPrimitiveRecorder::forObject($parameters->parameter[0]));
+        self::assertSame($stored, $parameters->parameter[0]->value->value);
+        self::assertSame(
+            '{"resourceType":"Parameters","parameter":[{"name":"i","' . $key . '":' . $stored . '}]}',
+            $service->serializeToJson($parameters),
+        );
+    }
+
+    public function testWellFormedJsonPositiveAndUnsignedIntsAreNotRecorded(): void
+    {
+        $parameters = FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize(
+            '{"resourceType":"Parameters","parameter":[{"name":"a","valuePositiveInt":1},{"name":"b","valueUnsignedInt":0},'
+                . '{"name":"c","valuePositiveInt":2147483647}]}',
+        );
+
+        self::assertIsObject($parameters);
+        foreach ($parameters->parameter as $parameter) {
+            self::assertSame([], MalformedPrimitiveRecorder::forObject($parameter));
+        }
+    }
+
+    /** A resource's own choice is read by the resource normalizer, not the backbone-element one. */
+    public function testMalformedJsonPositiveIntOnAResourceChoiceIsRecorded(): void
+    {
+        $evaluation = FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize(
+            '{"resourceType":"ImmunizationEvaluation","status":"completed","doseNumberPositiveInt":"2"}',
+        );
+
+        self::assertIsObject($evaluation);
+        self::assertSame(2, $evaluation->doseNumber->value);
+        self::assertEquals(
+            [new MalformedPrimitive('doseNumber', MalformedPrimitive::KIND_NOT_JSON_NUMBER, '"2"')],
+            MalformedPrimitiveRecorder::forObject($evaluation),
+        );
+    }
+
+    /** A data type's choice is read by the complex-type normalizer, not the backbone-element one. */
+    public function testMalformedJsonUnsignedIntOnADataTypeChoiceIsRecorded(): void
+    {
+        $patient = FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize(
+            '{"resourceType":"Patient","extension":[{"url":"http://example.org/x","valueUnsignedInt":"abc"}]}',
+        );
+
+        self::assertIsObject($patient);
+        self::assertSame(0, $patient->extension[0]->value->value);
+        self::assertEquals(
+            [
+                new MalformedPrimitive('value', MalformedPrimitive::KIND_NOT_JSON_NUMBER, '"abc"'),
+                new MalformedPrimitive('value', MalformedPrimitive::KIND_INTEGER, 'abc'),
+            ],
+            MalformedPrimitiveRecorder::forObject($patient->extension[0]),
+        );
+    }
+
     private function xmlParameter(string $valueElement): object
     {
         $parameters = FHIRSerializationService::createDefault(FhirVersion::R5)->deserialize(

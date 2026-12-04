@@ -1047,6 +1047,34 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
         return $value;
     }
 
+    /**
+     * Record a malformed JSON `positiveInt` or `unsignedInt` choice value and return the `int` its
+     * primitive wrapper is built from.
+     *
+     * Those variants are held in a wrapper such as `PositiveIntPrimitive`, so they never reach
+     * {@see recordMalformedScalar()} and {@see jsonChoiceScalar()} the way a bare `int` variant does.
+     * Left as decoded, the wrapper's integer check would refuse the whole document for `"abc"` or
+     * `true`, accept `"5"` without a finding, and wrap `1e20` around on the cast (#271).
+     *
+     * So the value is recorded and converted as a `valueInteger` is. A `null` passes through
+     * unchanged, and so does a value for any other variant.
+     *
+     * @param object $object       the model object being read into, and the record's key
+     * @param string $propertyName the model property the value is written to
+     * @param string $fhirType     the variant's FHIR type
+     * @param mixed  $value        the decoded value, already checked to be a simple value or `null`
+     */
+    protected function jsonWrappedIntegerScalar(object $object, string $propertyName, string $fhirType, mixed $value): mixed
+    {
+        if (!is_scalar($value) || !in_array($fhirType, ['positiveInt', 'unsignedInt'], true)) {
+            return $value;
+        }
+
+        $this->recordMalformedScalar($object, $propertyName, 'int', $value, 'json');
+
+        return self::jsonChoiceScalar($value, 'int', $fhirType);
+    }
+
     // -------------------------------------------------------------------------
     // Primitive value validation (used by FHIRPrimitiveType{Json,Xml}Normalizer)
     // -------------------------------------------------------------------------
