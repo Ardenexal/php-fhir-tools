@@ -123,8 +123,8 @@ final class ConformanceMessageTypeNameTest extends TestCase
     /**
      * The guard for the test above: the extension URL must really resolve to the typed class.
      *
-     * If it fell back to a plain `Extension`, the message would read `(at Extension)` without the
-     * fix, and the test above would pass while testing nothing.
+     * If it fell back to a plain `Extension`, the message would read `(at Extension)` even when typed
+     * extensions report their class name, and the test above would pass while testing nothing.
      */
     public function testTheExtensionFixtureReallyResolvesToTheTypedClass(): void
     {

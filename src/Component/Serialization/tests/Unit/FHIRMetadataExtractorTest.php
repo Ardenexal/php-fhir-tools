@@ -9,6 +9,7 @@ use Ardenexal\FHIRTools\Component\Metadata\Attribute\FHIRComplexType;
 use Ardenexal\FHIRTools\Component\Metadata\Attribute\FHIRPrimitive;
 use Ardenexal\FHIRTools\Component\Metadata\Attribute\FhirResource;
 use Ardenexal\FHIRTools\Component\Metadata\Type\FHIRMetadataExtractor;
+use Ardenexal\FHIRTools\Component\Models\R4\Extension\PatMothersMaidenNameExtension;
 use Ardenexal\FHIRTools\Tests\Utilities\TestCase;
 
 /**
@@ -69,6 +70,16 @@ class FHIRMetadataExtractorTest extends TestCase
         $fhirType = $this->extractor->extractFHIRType($string);
 
         self::assertSame('string', $fhirType);
+    }
+
+    /**
+     * A typed extension reports the FHIR type it constrains, not its generated class name.
+     */
+    public function testExtractFHIRTypeFromTypedExtensionClass(): void
+    {
+        $fhirType = $this->extractor->extractFHIRType(new PatMothersMaidenNameExtension());
+
+        self::assertSame('Extension', $fhirType);
     }
 
     public function testExtractFHIRTypeFromBackboneElementClass()
