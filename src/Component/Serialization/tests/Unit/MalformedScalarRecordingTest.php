@@ -268,8 +268,8 @@ final class MalformedScalarRecordingTest extends TestCase
 
     /**
      * A JSON `valuePositiveInt` or `valueUnsignedInt` is held in its primitive wrapper, not as an `int`,
-     * but its value is read the way a `valueInteger` is (#271). Before, `"abc"` and `true` failed the
-     * whole document, `"5"` passed without a finding, and `1e20` wrapped around on the cast.
+     * but its value is read the way a `valueInteger` is (#271). Held as decoded, `"abc"` and `true`
+     * fail the whole document, `"5"` passes without a finding, and `1e20` wraps around on the cast.
      *
      * @return iterable<string, array{string, string, list<MalformedPrimitive>, int}>
      */
