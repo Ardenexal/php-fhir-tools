@@ -239,6 +239,13 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
             $result[$valueKey] = $raw;
         }
 
+        // JSON only: the XML reader does not read a primitive's `id` attribute back yet, so writing it
+        // there would add an element (an id-only one) that the reader cannot load.
+        $id = self::modelAccessor()->readInitializedValue($value, 'id');
+        if (is_string($id) && $format !== 'xml') {
+            $result['id'] = $id;
+        }
+
         if ($includeExtensions) {
             // A class with no `extension` property and one whose slot is unwritten both read as null,
             // which is the same skip the absent-property branch used to make separately.
@@ -256,6 +263,31 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
         }
 
         return empty($result) ? null : $result;
+    }
+
+    /**
+     * Build the JSON `_x` object for a primitive from its normalizePrimitiveWithExtensions() result.
+     *
+     * The object carries the primitive's `id` and its extensions; extensions are left out when
+     * `$includeExtensions` is false, but the `id` is not an extension and is always kept.
+     *
+     * @param array<string, mixed> $normalized
+     *
+     * @return array<string, mixed>|null null when the primitive has neither
+     */
+    protected static function jsonUnderscoreEntry(array $normalized, bool $includeExtensions): ?array
+    {
+        $entry = [];
+
+        if (isset($normalized['id'])) {
+            $entry['id'] = $normalized['id'];
+        }
+
+        if ($includeExtensions && isset($normalized['extensions'])) {
+            $entry['extension'] = $normalized['extensions'];
+        }
+
+        return $entry === [] ? null : $entry;
     }
 
     /**
@@ -288,8 +320,8 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
     /**
      * Serialize an array of primitives into parallel FHIR JSON arrays.
      *
-     * Returns ['values' => [...], 'extensions' => [...]] where 'extensions' is only present
-     * when at least one item carries an extension.
+     * Returns ['values' => [...], 'underscore' => [...]] where 'underscore' is the parallel `_x`
+     * array, present only when at least one item carries an `id` or an extension.
      *
      * @param array<mixed>         $array
      * @param array<string, mixed> $context
@@ -303,8 +335,8 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
         }
 
         $normalizedValues = [];
-        $extensions       = [];
-        $hasExtensions    = false;
+        $underscore       = [];
+        $hasUnderscore    = false;
 
         foreach ($array as $index => $item) {
             if ($this->shouldOmitValue($item, $fhirContext)) {
@@ -316,12 +348,8 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
                 if ($primitiveResult !== null) {
                     // An extension-only occurrence has no value key; FHIR JSON writes null in its slot.
                     $normalizedValues[$index] = $primitiveResult['value'] ?? null;
-                    if (isset($primitiveResult['extensions']) && $fhirContext->includeExtensions) {
-                        $extensions[$index] = ['extension' => $primitiveResult['extensions']];
-                        $hasExtensions      = true;
-                    } else {
-                        $extensions[$index] = null;
-                    }
+                    $underscore[$index]       = self::jsonUnderscoreEntry($primitiveResult, $fhirContext->includeExtensions);
+                    $hasUnderscore            = $hasUnderscore || $underscore[$index] !== null;
                 }
             } else {
                 if (is_array($item)) {
@@ -334,7 +362,7 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
 
                 if ($normalizedItem !== null && !$this->shouldOmitValue($normalizedItem, $fhirContext)) {
                     $normalizedValues[$index] = $normalizedItem;
-                    $extensions[$index]       = null;
+                    $underscore[$index]       = null;
                 }
             }
         }
@@ -345,13 +373,13 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
 
         $result = ['values' => array_values($normalizedValues)];
 
-        if ($hasExtensions) {
-            $sparseExtensions = [];
+        if ($hasUnderscore) {
+            $sparseUnderscore = [];
             $valueIndices     = array_keys($normalizedValues);
             foreach ($valueIndices as $originalIndex => $valueIndex) {
-                $sparseExtensions[$originalIndex] = $extensions[$valueIndex] ?? null;
+                $sparseUnderscore[$originalIndex] = $underscore[$valueIndex] ?? null;
             }
-            $result['extensions'] = array_values($sparseExtensions);
+            $result['underscore'] = array_values($sparseUnderscore);
         }
 
         return $result;
@@ -573,7 +601,7 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
             }
 
             if (!$meta->isArray) {
-                if (!self::carriesPrimitiveExtensions($extData)) {
+                if (!self::carriesPrimitiveElementData($extData)) {
                     continue;
                 }
 
@@ -590,7 +618,7 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
                     $accessor->writeValue($object, $baseName, $current);
                 }
 
-                $this->writePrimitiveExtensions($current, $extData, $format, $context);
+                $this->writePrimitiveElementData($current, $extData, $format, $context);
             } else {
                 if (!is_array($extData)) {
                     continue;
@@ -610,11 +638,11 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
                 $maxLen = max(count($currentArray), count($extData));
 
                 for ($i = 0; $i < $maxLen; ++$i) {
-                    $extEntry         = $extData[$i] ?? null;
-                    $hasExtensionData = is_array($extEntry) && isset($extEntry['extension']) && is_array($extEntry['extension']);
+                    $extEntry       = $extData[$i] ?? null;
+                    $hasElementData = self::carriesPrimitiveElementData($extEntry);
 
                     if (!isset($currentArray[$i]) || !is_object($currentArray[$i])) {
-                        if (!$hasExtensionData) {
+                        if (!$hasElementData) {
                             continue;
                         }
 
@@ -630,13 +658,11 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
                         continue;
                     }
 
-                    if ($hasExtensionData) {
-                        $accessor->writeValue(
-                            $currentArray[$i],
-                            'extension',
-                            $this->denormalizeExtensionArray($extEntry['extension'], $format, $context),
-                        );
-                    } elseif (!$accessor->isPropertyInitialized($currentArray[$i], 'extension')) {
+                    if ($hasElementData) {
+                        $this->writePrimitiveElementData($currentArray[$i], $extEntry, $format, $context);
+                    }
+
+                    if (!$accessor->isPropertyInitialized($currentArray[$i], 'extension')) {
                         // Only an unwritten slot gets the default; an explicit null is left alone.
                         $accessor->writeValue($currentArray[$i], 'extension', []);
                     }
@@ -666,7 +692,7 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
         ?string $format,
         array $context,
     ): void {
-        if (!self::carriesPrimitiveExtensions($extData)) {
+        if (!self::carriesPrimitiveElementData($extData)) {
             return;
         }
 
@@ -703,29 +729,43 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
             return;
         }
 
-        $this->writePrimitiveExtensions($current, $extData, $format, $context);
+        $this->writePrimitiveElementData($current, $extData, $format, $context);
     }
 
     /**
-     * Whether a JSON `_x` object carries an extension list for its primitive.
+     * Whether a JSON `_x` object carries element data for its primitive: a string `id`, an
+     * extension list, or both. An object with only an `id` is still a whole element (#276).
      *
-     * @phpstan-assert-if-true array{extension: array<mixed>} $extData
+     * @phpstan-assert-if-true array<mixed> $extData
      */
-    private static function carriesPrimitiveExtensions(mixed $extData): bool
+    private static function carriesPrimitiveElementData(mixed $extData): bool
     {
-        return is_array($extData) && isset($extData['extension']) && is_array($extData['extension']);
+        if (!is_array($extData)) {
+            return false;
+        }
+
+        return (isset($extData['extension']) && is_array($extData['extension']))
+            || (isset($extData['id']) && is_string($extData['id']));
     }
 
     /**
-     * Copy a JSON `_x` object's extensions onto the primitive wrapper it describes.
+     * Copy a JSON `_x` object's `id` and extensions onto the primitive wrapper it describes.
      *
-     * @param array{extension: array<mixed>} $extData
-     * @param array<string, mixed>           $context
+     * @param array<mixed>         $extData
+     * @param array<string, mixed> $context
      */
-    private function writePrimitiveExtensions(object $primitive, array $extData, ?string $format, array $context): void
+    private function writePrimitiveElementData(object $primitive, array $extData, ?string $format, array $context): void
     {
-        // A class with no `extension` property is skipped by writeValue itself.
-        self::modelAccessor()->writeValue($primitive, 'extension', $this->denormalizeExtensionArray($extData['extension'], $format, $context));
+        // A class with no `id` or `extension` property is skipped by writeValue itself.
+        $accessor = self::modelAccessor();
+
+        if (isset($extData['id']) && is_string($extData['id'])) {
+            $accessor->writeValue($primitive, 'id', $extData['id']);
+        }
+
+        if (isset($extData['extension']) && is_array($extData['extension'])) {
+            $accessor->writeValue($primitive, 'extension', $this->denormalizeExtensionArray($extData['extension'], $format, $context));
+        }
     }
 
     /**
