@@ -825,7 +825,7 @@ class FHIRModelGenerator implements GeneratorInterface
             $attributeArgs['isChoice'] = true;
             $attributeArgs['variants'] = array_map(
                 static fn (array $v): array => array_diff_key($v, ['isBuiltin' => true]),
-                $variants ?? [],
+                $variants,
             );
         }
         if ($xmlSerializedName !== null) {

@@ -59,7 +59,7 @@
         "laravel/pint": "^1.27.1",
         "matesofmate/phpunit-extension": "^0.2.0",
         "phpbench/phpbench": "^1.4",
-        "phpstan/phpstan": "^2.1.39",
+        "phpstan/phpstan": "^2.4",
         "phpstan/phpstan-symfony": "^2.0.14",
         "phpunit/phpunit": "^11.0|^12.5.14",
         "roave/security-advisories": "dev-latest",

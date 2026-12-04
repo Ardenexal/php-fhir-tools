@@ -881,7 +881,7 @@ final class ComparisonService
             return [[
                 'value'  => (float) $value['value'],
                 'code'   => $code,
-                'unit'   => $unit ?? $code,
+                'unit'   => $unit,
                 'system' => $system,
             ], true];
         }
@@ -923,7 +923,7 @@ final class ComparisonService
         return [[
             'value'  => (float) $rawValue,
             'code'   => $code,
-            'unit'   => $unit ?? $code,
+            'unit'   => $unit,
             'system' => $system,
         ], true];
     }

@@ -150,7 +150,7 @@ final class ObservationSelector
         }
 
         if ($best === null) {
-            if ($subjectExcluded && $expectedSubject !== null) {
+            if ($subjectExcluded) {
                 // Candidates matched by code and status but none could be confirmed to be about the
                 // populate subject — a stronger, more actionable signal than "nothing matched" (it usually
                 // means an unscoped/mixed-subject data Bundle was supplied), so raise it as a warning.
