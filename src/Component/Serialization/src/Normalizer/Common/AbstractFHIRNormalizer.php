@@ -1346,26 +1346,33 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
     }
 
     /**
-     * Reject a repeating element supplied as a JSON object instead of an array.
+     * Reject a repeating element supplied as anything other than a JSON array.
      *
      * FHIR JSON represents a `0..*` element as an array, always — even for a single occurrence. An
-     * object there is malformed, and the HL7 Java reference validator reports it as an error ("The
-     * property reasonCode must be a JSON Array, not an Object"), so accepting it leniently would make
-     * us pass documents the oracle rejects.
+     * object or a bare string, number or boolean there is malformed, and the HL7 Java reference
+     * validator reports it as an error ("The property reasonCode must be a JSON Array, not an
+     * Object", "The property profile must be a JSON Array, not a Primitive property"), so accepting
+     * it leniently would make us pass documents the oracle rejects.
      *
-     * The alternative is worse than a wrong answer: iterating the object walks its *fields* into the
+     * The alternative is worse than a wrong answer. Iterating an object walks its *fields* into the
      * item normalizer, where an integer key reaches `str_starts_with()` and raises a `TypeError`
-     * reported only as an opaque "Format error (json)".
+     * reported only as an opaque "Format error (json)". A bare value reaches the model's `array`
+     * property and fails with "Cannot assign string to property … of type array" (#263).
      *
-     * @throws FHIRSerializationException when $value is an object rather than a list
+     * `null` passes. This guard refuses only objects and bare values; a `null` for the whole
+     * element is not refused here.
+     *
+     * @throws FHIRSerializationException when $value is an object or a bare value rather than a list
      */
     protected static function assertRepeatingElementIsArray(string $elementName, mixed $value, string $ownerType): void
     {
-        if (!is_array($value) || array_is_list($value)) {
+        if ($value === null || (is_array($value) && array_is_list($value))) {
             return;
         }
 
-        throw FHIRConformanceViolationException::inFormat('json', sprintf('The property %s must be a JSON Array, not an Object (at %s)', $elementName, self::shortTypeName($ownerType)));
+        $found = is_array($value) ? 'an Object' : 'a Primitive property';
+
+        throw FHIRConformanceViolationException::inFormat('json', sprintf('The property %s must be a JSON Array, not %s (at %s)', $elementName, $found, self::shortTypeName($ownerType)));
     }
 
     /**
@@ -1401,16 +1408,25 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
     }
 
     /**
-     * Check the JSON shape of a primitive or scalar property before it is read.
+     * Check the JSON shape of a property before it is read.
      *
-     * A single-valued property must hold a simple value. A repeating one must be a JSON array whose
-     * items are simple values or `null`. Properties of any other kind are left alone.
+     * A repeating property of any kind must be a JSON array. A primitive or scalar property must
+     * also hold simple values: the value itself when single-valued, each item when repeating, with
+     * `null` allowed as an item. Single-valued complex properties are checked where they are read.
      *
      * @throws FHIRSerializationException when the value has the wrong JSON shape
      */
-    protected static function assertJsonPrimitivePropertyShape(?PropertyMetadata $meta, string $elementName, mixed $value, string $ownerType): void
+    protected static function assertJsonPropertyShape(?PropertyMetadata $meta, string $elementName, mixed $value, string $ownerType): void
     {
-        if ($meta === null || ($meta->propertyKind !== 'primitive' && $meta->propertyKind !== 'scalar')) {
+        if ($meta === null) {
+            return;
+        }
+
+        if ($meta->isArray) {
+            self::assertRepeatingElementIsArray($elementName, $value, $ownerType);
+        }
+
+        if ($meta->propertyKind !== 'primitive' && $meta->propertyKind !== 'scalar') {
             return;
         }
 
@@ -1423,8 +1439,6 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
         if (!is_array($value)) {
             return;
         }
-
-        self::assertRepeatingElementIsArray($elementName, $value, $ownerType);
 
         foreach ($value as $item) {
             self::assertPrimitiveIsSimpleValue($elementName, $item, $ownerType);

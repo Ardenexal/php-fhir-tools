@@ -337,7 +337,7 @@ class FHIRResourceJsonNormalizer extends AbstractFHIRNormalizer
                 if ($hasProperty) {
                     $meta         = $metaMap[$elementName] ?? null;
                     $phpItemClass = $meta?->phpItemClass;
-                    self::assertJsonPrimitivePropertyShape($meta, $elementName, $value, $resolvedType);
+                    self::assertJsonPropertyShape($meta, $elementName, $value, $resolvedType);
 
                     // is_array($value) leads each array branch so PHPStan keeps $value's array type for
                     // the later array branches (trailing is_array would narrow it to mixed~array there).
@@ -363,8 +363,7 @@ class FHIRResourceJsonNormalizer extends AbstractFHIRNormalizer
                         // Resolve each item from its OWN resourceType through the type resolver —
                         // never by interpolating a Models\{version}\… FQCN, which resolves only
                         // base-spec classes and silently defeats profiles.
-                        $denormalizer = $this->denormalizer;
-                        self::assertRepeatingElementIsArray($elementName, $value, $resolvedType);
+                        $denormalizer      = $this->denormalizer;
                         $denormalizedValue = [];
                         foreach ($value as $item) {
                             $itemClass = is_array($item) ? $this->typeResolver->resolveResourceType($item) : null;
@@ -376,17 +375,9 @@ class FHIRResourceJsonNormalizer extends AbstractFHIRNormalizer
                                 : $item;
                         }
                     } elseif (is_array($value) && $phpItemClass !== null && $this->denormalizer !== null) {
-                        // A repeating element MUST be a JSON array. Do not be lenient here: the HL7
-                        // Java reference validator reports "The property reasonCode must be a JSON
-                        // Array, not an Object" as an error, so silently wrapping a lone object would
-                        // accept malformed FHIR that the oracle rejects.
-                        //
-                        // Rejecting explicitly also replaces a TypeError: iterating the object walked
-                        // its *fields* into the item normalizer, where str_starts_with() received an
-                        // integer key and surfaced only as an opaque "Format error (json)".
-                        // Captured before the guard, which PHPStan treats as impure.
-                        $denormalizer = $this->denormalizer;
-                        self::assertRepeatingElementIsArray($elementName, $value, $resolvedType);
+                        // assertJsonPropertyShape() above has already refused anything but a JSON
+                        // array here; do not wrap a lone object or value leniently instead.
+                        $denormalizer      = $this->denormalizer;
                         $denormalizedValue = [];
                         foreach ($value as $item) {
                             $denormalizedValue[] = $denormalizer->denormalize($item, $phpItemClass, 'json', $context);
