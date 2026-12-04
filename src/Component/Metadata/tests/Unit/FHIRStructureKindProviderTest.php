@@ -46,6 +46,12 @@ final class FHIRStructureKindProviderTest extends TestCase
 
     private const string BACKBONE = 'Ardenexal\FHIRTools\Component\Models\R4\Resource\Substance\SubstanceIngredient';
 
+    /** A typed extension with a single value: it declares `#[FHIRExtensionDefinition]` and no structural attribute. */
+    private const string EXTENSION_DEFINITION = 'Ardenexal\FHIRTools\Component\Models\R4\Extension\PatMothersMaidenNameExtension';
+
+    /** A typed extension made of sub-extensions, marked the same way as the single-value one. */
+    private const string COMPLEX_EXTENSION_DEFINITION = 'Ardenexal\FHIRTools\Component\Models\R4\Extension\PatCitizenshipExtension';
+
     /**
      * A class marked as a resource reports the same kind either way.
      */
@@ -167,6 +173,32 @@ final class FHIRStructureKindProviderTest extends TestCase
 
         self::assertNull($provider->declaredKindOf(self::PROFILE));
         self::assertSame(self::PROFILED_BASE_TYPE, $provider->declaredFhirTypeName(self::PROFILE));
+    }
+
+    /**
+     * A typed extension answers `Extension`, the FHIR type every extension definition constrains.
+     *
+     * Like a profile, the generated class has no structural attribute of its own. A null answer
+     * sends the caller to the PHP short name, so a conformance message would say
+     * `PatMothersMaidenNameExtension` where the reference validator says `Extension`.
+     */
+    #[DataProvider('extensionDefinitions')]
+    public function testAnExtensionDefinitionAnswersAsExtension(string $class): void
+    {
+        $provider = new FHIRStructureKindProvider();
+
+        self::assertTrue($provider->isExtensionDefinition($class));
+        self::assertNull($provider->declaredKindOf($class));
+        self::assertSame('Extension', $provider->declaredFhirTypeName($class));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function extensionDefinitions(): iterable
+    {
+        yield 'single-value extension'   => [self::EXTENSION_DEFINITION];
+        yield 'extension of sub-extensions' => [self::COMPLEX_EXTENSION_DEFINITION];
     }
 
     /**

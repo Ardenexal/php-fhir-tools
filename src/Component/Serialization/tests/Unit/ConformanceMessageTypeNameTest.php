@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Ardenexal\FHIRTools\Component\Serialization\Tests\Unit;
 
+use Ardenexal\FHIRTools\Component\Models\R4\Extension\PatMothersMaidenNameExtension;
 use Ardenexal\FHIRTools\Component\Models\R4\Profile\ShareableActivityDefinitionProfile;
+use Ardenexal\FHIRTools\Component\Models\R4\Resource\PatientResource;
 use Ardenexal\FHIRTools\Component\Serialization\Exception\FHIRConformanceViolationException;
 use Ardenexal\FHIRTools\Component\Serialization\FhirVersion;
 use Ardenexal\FHIRTools\Component\Serialization\FHIRSerializationService;
@@ -95,6 +97,47 @@ final class ConformanceMessageTypeNameTest extends TestCase
             . '"identifier":[{"value":"x"}]}';
 
         self::assertInstanceOf(ShareableActivityDefinitionProfile::class, $service->deserialize($valid));
+    }
+
+    /**
+     * A shape error inside a typed extension names `Extension`, not the generated extension class.
+     *
+     * The mothers-maiden-name URL resolves to `PatMothersMaidenNameExtension`, so that class is what
+     * the guard receives. An unknown URL stays a plain `Extension` and already read correctly; the two
+     * must agree, because the reference validator says `Extension` for both.
+     */
+    public function testAShapeErrorInATypedExtensionIsReportedAsExtension(): void
+    {
+        $service = FHIRSerializationService::createDefault(FhirVersion::R4);
+
+        $json = '{"resourceType":"Patient","extension":[{'
+            . '"url":"http://hl7.org/fhir/StructureDefinition/patient-mothersMaidenName",'
+            . '"valueString":{"text":"x"}}]}';
+
+        $this->expectException(FHIRConformanceViolationException::class);
+        $this->expectExceptionMessage('The property valueString must be a simple value, not an Object (at Extension)');
+
+        $service->deserialize($json);
+    }
+
+    /**
+     * The guard for the test above: the extension URL must really resolve to the typed class.
+     *
+     * If it fell back to a plain `Extension`, the message would read `(at Extension)` even when typed
+     * extensions report their class name, and the test above would pass while testing nothing.
+     */
+    public function testTheExtensionFixtureReallyResolvesToTheTypedClass(): void
+    {
+        $service = FHIRSerializationService::createDefault(FhirVersion::R4);
+
+        $valid = '{"resourceType":"Patient","extension":[{'
+            . '"url":"http://hl7.org/fhir/StructureDefinition/patient-mothersMaidenName",'
+            . '"valueString":"x"}]}';
+
+        $patient = $service->deserialize($valid);
+
+        self::assertInstanceOf(PatientResource::class, $patient);
+        self::assertInstanceOf(PatMothersMaidenNameExtension::class, $patient->extension[0] ?? null);
     }
 
     /**
