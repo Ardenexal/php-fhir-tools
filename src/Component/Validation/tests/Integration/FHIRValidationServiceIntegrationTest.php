@@ -177,6 +177,7 @@ final class FHIRValidationServiceIntegrationTest extends TestCase
         yield 'numeric string' => ['"5"', [$notANumber]];
         yield 'boolean'        => ['true', [$notANumber, "parameter[0].value — The value 'true' is not a valid integer"]];
         yield 'fraction'       => ['1.5', ["parameter[0].value — The value '1.5' is not a valid integer"]];
+        yield 'zero fraction'  => ['1.0', ["parameter[0].value — The value '1.0' is not a valid integer"]];
     }
 
     /**

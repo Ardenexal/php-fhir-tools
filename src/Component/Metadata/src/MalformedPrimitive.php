@@ -20,7 +20,7 @@ final readonly class MalformedPrimitive
     /** An `integer` (or `positiveInt`/`unsignedInt`) whose text is not a 32-bit integer. */
     public const KIND_INTEGER = 'integer';
 
-    /** A JSON `integer` (or `positiveInt`/`unsignedInt`) written as a string or boolean, e.g. `"5"`. */
+    /** A JSON `integer` written as a string or boolean, e.g. `"5"`. */
     public const KIND_NOT_JSON_NUMBER = 'not-json-number';
 
     /** An element present with neither a value nor any extension, e.g. `<valueInteger/>`. */

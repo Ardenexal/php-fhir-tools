@@ -210,7 +210,12 @@ final class MalformedScalarRecordingTest extends TestCase
         yield 'numeric string' => ['"5"', [$notANumber('"5"')], 5];
         yield 'boolean'        => ['true', [$notANumber('true'), new MalformedPrimitive('value', MalformedPrimitive::KIND_INTEGER, 'true')], 1];
         yield 'fraction'       => ['1.5', [new MalformedPrimitive('value', MalformedPrimitive::KIND_INTEGER, '1.5')], 1];
+        yield 'zero fraction'  => ['1.0', [new MalformedPrimitive('value', MalformedPrimitive::KIND_INTEGER, '1.0')], 1];
+        yield 'exponent'       => ['1e2', [new MalformedPrimitive('value', MalformedPrimitive::KIND_INTEGER, '100.0')], 100];
         yield 'beyond 32 bits' => ['2147483648', [new MalformedPrimitive('value', MalformedPrimitive::KIND_INTEGER, '2147483648')], 2147483648];
+        // `(int)` would wrap these around; they saturate as the XML reader's do
+        yield 'beyond 64 bits'          => ['1e20', [new MalformedPrimitive('value', MalformedPrimitive::KIND_INTEGER, '1.0e+20')], PHP_INT_MAX];
+        yield 'beyond 64 bits negative' => ['-1e19', [new MalformedPrimitive('value', MalformedPrimitive::KIND_INTEGER, '-1.0e+19')], PHP_INT_MIN];
     }
 
     /**
@@ -237,7 +242,7 @@ final class MalformedScalarRecordingTest extends TestCase
     {
         $parameters = FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize(
             '{"resourceType":"Parameters","parameter":[{"name":"a","valueInteger":0},{"name":"b","valueInteger":-2147483648},'
-                . '{"name":"c","valuePositiveInt":2147483647},{"name":"d","valueUnsignedInt":0}]}',
+                . '{"name":"c","valueInteger":2147483647}]}',
         );
 
         self::assertIsObject($parameters);

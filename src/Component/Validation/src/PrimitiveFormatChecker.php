@@ -531,8 +531,9 @@ final class PrimitiveFormatChecker
      * Report the `boolean` and `integer` text the reader recorded against this node.
      *
      * Each message is the reference validator's wording, from `R5.primitive-bad`,
-     * `R4.Observation-ex-pain.xml` and `R4.cs-order-prop-r4`. The finding is located on the property the value was written to,
-     * so a choice element reads `parameter[0].value`, not `parameter[0].valueBoolean`.
+     * `R4.Observation-ex-pain.xml` and `R4.cs-order-prop-r4`. The finding is located on the property
+     * the value was written to, so a choice element reads `parameter[0].value`, not
+     * `parameter[0].valueBoolean`.
      *
      * @return list<FHIRValidationViolation>
      */
