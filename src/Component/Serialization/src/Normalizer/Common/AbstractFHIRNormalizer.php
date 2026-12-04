@@ -1408,18 +1408,24 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
      * reported only as an opaque "Format error (json)". A bare value reaches the model's `array`
      * property and fails with "Cannot assign string to property … of type array" (#263).
      *
-     * `null` passes. This guard refuses only objects and bare values; a `null` for the whole
-     * element is not refused here.
+     * A `null` for the whole element is refused too ("must be a JSON Array, not a Null"), as the
+     * reference validator does; unguarded it failed with "Cannot assign null to property … of type
+     * array" (#268). A `null` *item* inside the array is a different case and stays legal: it lines
+     * a repeating primitive up with its `_name` extension array.
      *
-     * @throws FHIRSerializationException when $value is an object or a bare value rather than a list
+     * @throws FHIRSerializationException when $value is an object, a bare value or null rather than a list
      */
     protected static function assertRepeatingElementIsArray(string $elementName, mixed $value, string $ownerType): void
     {
-        if ($value === null || (is_array($value) && array_is_list($value))) {
+        if (is_array($value) && array_is_list($value)) {
             return;
         }
 
-        $found = is_array($value) ? 'an Object' : 'a Primitive property';
+        $found = match (true) {
+            $value === null  => 'a Null',
+            is_array($value) => 'an Object',
+            default          => 'a Primitive property',
+        };
 
         throw FHIRConformanceViolationException::inFormat('json', sprintf('The property %s must be a JSON Array, not %s (at %s)', $elementName, $found, self::shortTypeName($ownerType)));
     }
