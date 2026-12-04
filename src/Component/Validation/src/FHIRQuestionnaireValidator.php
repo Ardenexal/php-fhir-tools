@@ -805,8 +805,8 @@ final class FHIRQuestionnaireValidator implements FHIRQuestionnaireValidatorInte
      */
     private function itemConstraints(object $questionnaireItem): array
     {
-        // Each extension is read into its own local first: a later carrier of the same URL wins, as
-        // before, and the result is assembled after the loop so PHPStan keeps its ItemConstraints shape.
+        // When an item repeats a constraint extension, the last usable value wins; unitOption collects
+        // every one. The result is assembled after the loop so PHPStan keeps the ItemConstraints shape.
         $minValue         = null;
         $maxValue         = null;
         $minLength        = null;
