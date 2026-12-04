@@ -658,8 +658,16 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
 
                         // A repeating boolean/integer/decimal item is still a native scalar here; it is
                         // wrapped with its value.
-                        $rawItem          = isset($currentArray[$i]) && is_scalar($currentArray[$i]) ? $currentArray[$i] : null;
-                        $currentArray[$i] = $this->denormalizer->denormalize($rawItem, $primitiveClass, $format, $context);
+                        $rawItem = isset($currentArray[$i]) && is_scalar($currentArray[$i]) ? $currentArray[$i] : null;
+                        $wrapped = $isWrappableScalar
+                            ? $this->wrapScalarLeniently($object, $baseName, $primitiveClass, $rawItem, $format ?? 'json', $context)
+                            : $this->denormalizer->denormalize($rawItem, $primitiveClass, $format, $context);
+
+                        if (!is_object($wrapped)) {
+                            continue;
+                        }
+
+                        $currentArray[$i] = $wrapped;
                     }
 
                     if (!$accessor->hasProperty($currentArray[$i], 'extension')) {
@@ -829,9 +837,9 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
         }
 
         // The scalar branch this replaces recorded a malformed lexeme (`value="TRUE"`) for validation.
-        $this->recordMalformedScalar($object, $propertyName, $scalarType, $value, 'xml');
+        $wrapped = $this->wrapScalarLeniently($object, $propertyName, $wrapper, $value, 'xml', $context);
 
-        return [$propertyName, $denormalizer->denormalize($value, $wrapper, 'xml', $context)];
+        return $wrapped === null ? null : [$propertyName, $wrapped];
     }
 
     /**
@@ -2028,7 +2036,7 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
      *
      * @return list<mixed>
      */
-    protected function denormalizeScalarArrayFromXml(PropertyMetadata $meta, mixed $value, array $context): array
+    protected function denormalizeScalarArrayFromXml(object $owner, string $propertyName, PropertyMetadata $meta, mixed $value, array $context): array
     {
         $items   = is_array($value) && array_is_list($value) ? $value : [$value];
         $wrapper = $this->corePrimitiveClass($meta->fhirType);
@@ -2038,8 +2046,11 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
             $carriesElementData = is_array($item)
                 && (isset($item['extension']) || (isset($item['@id']) && is_string($item['@id'])));
 
-            if ($carriesElementData && $wrapper !== null && $this->denormalizer !== null) {
-                $result[] = $this->denormalizer->denormalize($item, $wrapper, 'xml', $context);
+            if ($carriesElementData && $wrapper !== null) {
+                $wrapped = $this->wrapScalarLeniently($owner, $propertyName, $wrapper, $item, 'xml', $context);
+                if ($wrapped !== null) {
+                    $result[] = $wrapped;
+                }
 
                 continue;
             }
@@ -2049,14 +2060,80 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
                 continue;
             }
 
-            $result[] = match ($meta->fhirType) {
-                'integer', 'positiveInt', 'unsignedInt', 'integer64' => is_numeric($raw) ? (int) $raw : $raw,
-                'boolean'                                            => $raw === true || $raw === 'true',
-                default                                              => (string) $raw,
-            };
+            $phpType = self::scalarPhpTypeOf($meta->fhirType);
+            $this->recordMalformedScalar($owner, $propertyName, $phpType, $item, 'xml');
+            $result[] = self::lenientXmlScalar($raw, $phpType);
         }
 
         return $result;
+    }
+
+    /**
+     * Build the wrapper for a boolean/integer/decimal element that carries an `id` or extensions.
+     *
+     * The value is read as the plain scalar is (#262, #270, #271): a malformed lexeme is recorded for
+     * validation and stored leniently, so one bad value never aborts the document. A boolean or
+     * integer is coerced; a decimal keeps its text.
+     *
+     * @param mixed                $raw     XML: the decoded element (`['@value' => …, '@id' => …]`);
+     *                                      JSON: the item's scalar value, whose `_x` data is applied after
+     * @param array<string, mixed> $context
+     */
+    protected function wrapScalarLeniently(object $owner, string $propertyName, string $wrapperClass, mixed $raw, string $format, array $context): ?object
+    {
+        // Captured before the impure calls below, which PHPStan treats as resetting it to nullable.
+        $denormalizer = $this->denormalizer;
+        if ($denormalizer === null) {
+            return null;
+        }
+
+        $phpType = self::scalarPhpTypeOf($this->findFHIRPrimitiveAttribute($wrapperClass)->primitiveType ?? '');
+        $this->recordMalformedScalar($owner, $propertyName, $phpType, $raw, $format);
+
+        // Everything but the value (`@id`, extensions) is read by the wrapper's own normalizer.
+        $elementData = is_array($raw) ? array_diff_key($raw, ['@value' => true]) : [];
+        $lexeme      = is_array($raw) ? ($raw['@value'] ?? null) : $raw;
+        $wrapper     = $denormalizer->denormalize($elementData === [] ? null : $elementData, $wrapperClass, $format, $context);
+
+        if (!is_object($wrapper)) {
+            return null;
+        }
+
+        if (is_scalar($lexeme)) {
+            $value = match (true) {
+                $format === 'json' && $phpType !== null                      => self::jsonChoiceScalar($lexeme, $phpType, $phpType === 'int' ? 'integer' : 'boolean'),
+                $format === 'json' && (is_float($lexeme) || is_int($lexeme)) => self::decimalToLexicalString($lexeme),
+                default                                                      => self::lenientXmlScalar($lexeme, $phpType),
+            };
+            self::modelAccessor()->writeValue($wrapper, 'value', $value);
+        }
+
+        return $wrapper;
+    }
+
+    /**
+     * The native PHP type a boolean or integer-family FHIR primitive is held as, or null for any other.
+     */
+    private static function scalarPhpTypeOf(string $fhirType): ?string
+    {
+        return match ($fhirType) {
+            'boolean'                               => 'bool',
+            'integer', 'positiveInt', 'unsignedInt' => 'int',
+            default                                 => null,
+        };
+    }
+
+    /**
+     * Read a boolean or integer lexeme as the plain XML scalar branch does: `true` only for `'true'`,
+     * and integer text cast, so `abc` reads as 0 (#270). Decimal text is kept as is.
+     */
+    private static function lenientXmlScalar(bool|int|float|string $lexeme, ?string $phpType): bool|int|string
+    {
+        return match ($phpType) {
+            'bool'  => $lexeme === true || $lexeme === 'true',
+            'int'   => (int) $lexeme,
+            default => is_bool($lexeme) ? ($lexeme ? 'true' : 'false') : (string) $lexeme,
+        };
     }
 
     /**

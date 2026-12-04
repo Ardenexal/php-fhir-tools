@@ -255,6 +255,33 @@ final class PrimitiveElementIdTest extends TestCase
         $this->read('"name":[{"given":["a"],"_given":[{"id":{"x":1}}]}]');
     }
 
+    /**
+     * An `id` must not change how a malformed boolean/integer is read: it is stored leniently and
+     * left for validation, as without the `id` (#262, #270), instead of aborting the document.
+     */
+    public function testMalformedScalarWithIdIsReadLeniently(): void
+    {
+        $patient = $this->service->deserialize(
+            '<Patient xmlns="http://hl7.org/fhir"><active id="a1" value="TRUE"/><multipleBirthInteger id="m1" value="abc"/></Patient>',
+            PatientResource::class,
+        );
+        self::assertInstanceOf(PatientResource::class, $patient);
+        self::assertInstanceOf(BooleanPrimitive::class, $patient->active);
+        self::assertFalse($patient->active->value);
+        self::assertSame(
+            ['resourceType' => 'Patient', 'active' => false, '_active' => ['id' => 'a1'], 'multipleBirthInteger' => 0, '_multipleBirthInteger' => ['id' => 'm1']],
+            json_decode($this->service->serializeToJson($patient), true),
+        );
+
+        $script = $this->service->deserialize(
+            '{"resourceType":"TestScript","url":"u","name":"n","status":"draft","metadata":{"capability":[{'
+            . '"required":true,"validated":false,"origin":["abc",2],"_origin":[{"id":"o1"},null],"capabilities":"c"}]}}',
+            TestScriptResource::class,
+        );
+        self::assertInstanceOf(TestScriptResource::class, $script);
+        self::assertStringContainsString('"origin":[0,2],"_origin":[{"id":"o1"},null]', $this->service->serializeToJson($script));
+    }
+
     private function read(string $members): PatientResource
     {
         $patient = $this->service->deserialize('{"resourceType":"Patient",' . $members . '}', PatientResource::class);

@@ -318,7 +318,7 @@ class FHIRComplexTypeXmlNormalizer extends AbstractFHIRNormalizer
                     } elseif ($meta !== null && $meta->propertyKind === 'primitive') {
                         $denormalizedValue = $this->denormalizePrimitiveProperty($meta, $resolvedType, $elementName, $value, 'xml', $context, $metaMap);
                     } elseif ($meta !== null && $meta->propertyKind === 'scalar' && $meta->isArray) {
-                        $denormalizedValue = $this->denormalizeScalarArrayFromXml($meta, $value, $context);
+                        $denormalizedValue = $this->denormalizeScalarArrayFromXml($object, $elementName, $meta, $value, $context);
                     } elseif (is_array($value)
                         && $meta !== null
                         && ($meta->propertyKind === 'extension' || $meta->propertyKind === 'modifierExtension')
