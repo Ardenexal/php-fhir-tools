@@ -1339,14 +1339,15 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
      * Reject a JSON object or array supplied where FHIR JSON requires a single primitive value.
      *
      * A primitive is a bare JSON string, number or boolean; its `id` and extensions travel in the
-     * `_name` sibling, never inside the value. Before this guard the primitive normalizer read a
-     * one-key object as its only value, so `"valueString": {"text": "x"}` became `"x"` and nothing
-     * was left for validation to report (#230). An array was read the same way, and a bare `bool` or
-     * `int` property failed with an opaque type error instead.
+     * `_name` sibling, never inside the value. Callers must run this before the primitive normalizer,
+     * which reads a one-key object or array as its only value: unguarded, `"valueString": {"text":
+     * "x"}` becomes `"x"` and nothing is left for validation to report (#230). A bare `bool` or `int`
+     * property would instead fail with an opaque type error.
      *
-     * This is a shape error, so it is refused like the other two above rather than recorded for
-     * validation the way malformed `boolean` text is. The message follows the reference validator's
-     * "The property … must be a simple value, not an Object".
+     * This is a shape error, so it is refused like {@see self::assertRepeatingElementIsArray()} and
+     * {@see self::assertComplexPropertyIsNotNull()} rather than recorded for validation the way
+     * malformed `boolean` text is. The message follows the reference validator's "The property …
+     * must be a simple value, not an Object".
      *
      * `null` passes: FHIR uses it as a placeholder that aligns a repeating primitive with its `_name`
      * extension array.

@@ -60,6 +60,16 @@ final class JsonObjectInPrimitiveTest extends TestCase
             '{"resourceType":"Patient","name":[{"given":[{"a":"b"}]}]}',
             'The property given must be a simple value, not an Object (at HumanName)',
         ];
+        // A decimal choice variant, generated as a bare `string` holding the lexical form.
+        yield 'valueDecimal object' => [
+            '{"resourceType":"Parameters","parameter":[{"name":"n","valueDecimal":{"a":1.5}}]}',
+            'The property valueDecimal must be a simple value, not an Object (at Parameters.parameter)',
+        ];
+        // An extension's value, read through the extension path rather than a property.
+        yield 'extension valueString object' => [
+            '{"resourceType":"Patient","extension":[{"url":"http://example.org/x","valueString":{"a":"b"}}]}',
+            'The property valueString must be a simple value, not an Object (at Extension)',
+        ];
         // A single-valued primitive property on a backbone element.
         yield 'backbone element string' => [
             '{"resourceType":"Parameters","parameter":[{"name":{"text":"n"}}]}',
@@ -89,6 +99,10 @@ final class JsonObjectInPrimitiveTest extends TestCase
 
         self::assertInstanceOf(ParametersResource::class, $parameters);
         self::assertJsonStringEqualsJsonString($json, $service->serializeToJson($parameters));
+
+        // An extension-only `_valueString` sibling, with no value, is still legal.
+        $extensionOnly = '{"resourceType":"Parameters","parameter":[{"name":"n","_valueString":{"extension":[{"url":"http://example.org/x","valueString":"y"}]}}]}';
+        self::assertJsonStringEqualsJsonString($extensionOnly, $service->serializeToJson($service->deserialize($extensionOnly)));
 
         $patient = '{"resourceType":"Patient","name":[{"given":[null,"b"],"_given":[{"extension":[{"url":"http://example.org/x","valueString":"y"}]},null]}]}';
         self::assertJsonStringEqualsJsonString($patient, $service->serializeToJson($service->deserialize($patient)));
