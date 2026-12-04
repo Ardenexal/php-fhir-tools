@@ -99,6 +99,20 @@ final class JsonBareValueInRepeatingElementTest extends TestCase
             '{"resourceType":"Patient","name":[{"extension":{"url":"http://example.org/x","valueString":"y"}}]}',
             'The property extension must be a JSON Array, not an Object (at HumanName)',
         ];
+        // A typed complex extension reads its sub-extensions before the property loop, so that read
+        // needs its own guard (#269). Each value of this object is a string or a plain object.
+        yield 'typed complex extension sub-extensions' => [
+            '{"resourceType":"Patient","extension":[{"url":"http://hl7.org/fhir/StructureDefinition/patient-animal",'
+                . '"extension":{"url":"species","valueCodeableConcept":{"text":"Dog"}}}]}',
+            'The property extension must be a JSON Array, not an Object (at Extension)',
+        ];
+        // Each value of this object is a valid sub-extension, so without the guard the typed
+        // extension builds and nothing reports the object.
+        yield 'typed complex extension keyed sub-extensions' => [
+            '{"resourceType":"Patient","extension":[{"url":"http://hl7.org/fhir/StructureDefinition/patient-animal",'
+                . '"extension":{"species":{"url":"species","valueCodeableConcept":{"text":"Dog"}}}}]}',
+            'The property extension must be a JSON Array, not an Object (at Extension)',
+        ];
     }
 
     #[DataProvider('objectsInRepeatingElements')]
