@@ -227,6 +227,21 @@ final class FHIRValidationServiceIntegrationTest extends TestCase
         self::assertSame($expected, $findings);
     }
 
+    /**
+     * A JSON `boolean` element that is not a choice is reported as a `valueBoolean` is (#270).
+     */
+    public function testMalformedJsonPlainBooleanIsReportedAsABoolean(): void
+    {
+        $resource = FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize(
+            '{"resourceType":"Questionnaire","status":"draft","item":[{"linkId":"a","type":"string","required":"abc"}]}',
+        );
+        $report = OracleValidationServiceFactory::create(FhirVersion::R4)->validate($resource);
+
+        $findings = array_map(static fn ($v): string => $v->path . ' — ' . $v->message, $report->errors());
+
+        self::assertSame(["item[0].required — Boolean values must be 'true' or 'false'"], $findings);
+    }
+
     public function testBuiltInCountViolationLandsInErrorBucket(): void
     {
         $fixture = new CountConstraintFixture(identifier: []);

@@ -1015,7 +1015,8 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
      *
      * So a value that is not a `bool` for a boolean variant, or not an `int` for an integer variant,
      * is converted the way the XML reader converts one, after {@see recordMalformedScalar()} has kept
-     * the original for validation to report.
+     * the original for validation to report. {@see jsonScalarProperty()} converts a plain `integer` or
+     * `boolean` element that is not a choice with the same rule.
      *
      * @param string $phpType  the variant's PHP type
      * @param string $fhirType the variant's FHIR type
@@ -1050,26 +1051,27 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
     /**
      * The value a JSON element that is not a choice is stored as, when its property holds a native scalar.
      *
-     * An `integer` element such as `Questionnaire.item.maxLength` is a `IntegerPrimitive|int|null`
-     * property that reads a plain value straight into its `int` slot. Held as decoded, `"abc"` failed
-     * with a PHP type error, and `"5"`, `true` and `1.5` were coerced by the assignment with no
-     * finding (#270). So a value for an `int` property is recorded and converted as a `valueInteger`
-     * choice is (#262).
+     * An `integer` element such as `Questionnaire.item.maxLength` is an `IntegerPrimitive|int|null`
+     * property that reads a plain value straight into its `int` slot. Held as decoded, `"abc"` fails
+     * with a PHP type error, and the assignment coerces `"5"`, `true` and `1.5` with no finding. A
+     * `boolean` element such as `Questionnaire.item.required` coerces `"abc"` to `true` with no finding
+     * (#270). So a value for an `int` or `bool` property is recorded and converted as a `valueInteger`
+     * or `valueBoolean` choice is (#231, #262).
      *
      * @param object      $object       the model object being read into, and the record's key
      * @param string      $propertyName the model property the value is written to
-     * @param string|null $phpType      the property's PHP type; anything but `int` is returned as decoded
+     * @param string|null $phpType      the property's PHP type; anything but `int` or `bool` is returned as decoded
      * @param mixed       $value        the decoded value
      */
     protected function jsonScalarProperty(object $object, string $propertyName, ?string $phpType, mixed $value): mixed
     {
-        if ($phpType !== 'int') {
+        if ($phpType !== 'int' && $phpType !== 'bool') {
             return $value;
         }
 
         $this->recordMalformedScalar($object, $propertyName, $phpType, $value, 'json');
 
-        return self::jsonChoiceScalar($value, $phpType, 'integer');
+        return self::jsonChoiceScalar($value, $phpType, $phpType === 'int' ? 'integer' : 'boolean');
     }
 
     // -------------------------------------------------------------------------
@@ -1615,8 +1617,9 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
             return $value === 'true';
         }
 
-        // Not only numeric text: `value="abc"` on an `int` property failed with a PHP type error. The
-        // caller has recorded malformed text for validation already, so it is cast as a choice is (#270).
+        // Any text, not only numeric text: assigning `value="abc"` to an `int` property would fail with
+        // a PHP type error. Every caller has already recorded malformed text for validation, so `(int)`
+        // stores it as the choice path does (#270).
         if ($propertyType === 'int' && is_string($value)) {
             return (int) $value;
         }

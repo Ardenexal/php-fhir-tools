@@ -269,8 +269,7 @@ final class MalformedScalarRecordingTest extends TestCase
 
     /**
      * A JSON `integer` element that is not a choice, such as `maxLength`, is recorded and stored as a
-     * `valueInteger` is. `"abc"` used to fail with a PHP type error, and the others were coerced with
-     * nothing recorded (#270).
+     * `valueInteger` is (#270).
      *
      * @return iterable<string, array{string, list<MalformedPrimitive>, int}>
      */
@@ -308,10 +307,10 @@ final class MalformedScalarRecordingTest extends TestCase
     }
 
     /**
-     * A plain integer directly on a resource, on a data type, and on a backbone element are each read
-     * by their own normalizer.
+     * A plain integer directly on a resource is read by the resource normalizer, and one on a data type
+     * or a nested element by the complex-type normalizer.
      */
-    public function testMalformedJsonPlainIntegerOnAResourceDataTypeOrBackboneElementIsAnInteger(): void
+    public function testMalformedJsonPlainIntegerOnAResourceOrNestedElementIsAnInteger(): void
     {
         $service = FHIRSerializationService::createDefault(FhirVersion::R4);
 
@@ -342,8 +341,9 @@ final class MalformedScalarRecordingTest extends TestCase
     public function testMalformedJsonPlainIntegerKeepsItsExtension(): void
     {
         $questionnaire = FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize(
-            '{"resourceType":"Questionnaire","status":"draft","item":[{"linkId":"a","type":"string","maxLength":"5",'
-                . '"_maxLength":{"extension":[{"url":"http://example.org/x","valueString":"y"}]}}]}',
+            '{"resourceType":"Questionnaire","status":"draft","item":['
+                . '{"linkId":"a","type":"string","maxLength":"5","_maxLength":{"extension":[{"url":"http://example.org/x","valueString":"y"}]}},'
+                . '{"linkId":"b","type":"string","maxLength":"abc","_maxLength":{"extension":[{"url":"http://example.org/x","valueString":"y"}]}}]}',
         );
 
         self::assertIsObject($questionnaire);
@@ -353,11 +353,55 @@ final class MalformedScalarRecordingTest extends TestCase
             [new MalformedPrimitive('maxLength', MalformedPrimitive::KIND_NOT_JSON_NUMBER, '"5"')],
             MalformedPrimitiveRecorder::forObject($questionnaire->item[0]),
         );
+
+        self::assertInstanceOf(IntegerPrimitive::class, $questionnaire->item[1]->maxLength);
+        self::assertSame(0, $questionnaire->item[1]->maxLength->value);
+        self::assertCount(1, $questionnaire->item[1]->maxLength->extension);
+        self::assertEquals(
+            [
+                new MalformedPrimitive('maxLength', MalformedPrimitive::KIND_NOT_JSON_NUMBER, '"abc"'),
+                new MalformedPrimitive('maxLength', MalformedPrimitive::KIND_INTEGER, 'abc'),
+            ],
+            MalformedPrimitiveRecorder::forObject($questionnaire->item[1]),
+        );
     }
 
     /**
-     * XML text on a plain `int` property that is not numeric at all used to fail with a PHP type error,
-     * where numeric text such as `1.5` was already recorded and cast (#270).
+     * A JSON `boolean` element that is not a choice, such as `required`, is recorded and stored as a
+     * `valueBoolean` is, so `"abc"` is `false` rather than coerced to `true` (#270).
+     */
+    public function testMalformedJsonPlainBooleanIsRecordedAndStoredAsABoolean(): void
+    {
+        $service = FHIRSerializationService::createDefault(FhirVersion::R4);
+
+        $questionnaire = $service->deserialize(
+            '{"resourceType":"Questionnaire","status":"draft","item":[{"linkId":"a","type":"string","required":"abc"},'
+                . '{"linkId":"b","type":"string","required":1},{"linkId":"c","type":"string","required":true}]}',
+        );
+        self::assertIsObject($questionnaire);
+
+        self::assertFalse($questionnaire->item[0]->required);
+        self::assertEquals(
+            [new MalformedPrimitive('required', MalformedPrimitive::KIND_BOOLEAN, '"abc"')],
+            MalformedPrimitiveRecorder::forObject($questionnaire->item[0]),
+        );
+        self::assertTrue($questionnaire->item[1]->required);
+        self::assertEquals(
+            [new MalformedPrimitive('required', MalformedPrimitive::KIND_BOOLEAN, '1')],
+            MalformedPrimitiveRecorder::forObject($questionnaire->item[1]),
+        );
+        self::assertTrue($questionnaire->item[2]->required);
+        self::assertSame([], MalformedPrimitiveRecorder::forObject($questionnaire->item[2]));
+
+        $patient = $service->deserialize('{"resourceType":"Patient","active":"abc"}');
+        self::assertIsObject($patient);
+        self::assertFalse($patient->active);
+        self::assertCount(1, MalformedPrimitiveRecorder::forObject($patient));
+    }
+
+    /**
+     * XML text on a plain `int` property that is not numeric at all is recorded and cast to `0`, as
+     * numeric text such as `1.5` is (#270).
      */
     public function testNonNumericXmlPlainIntegerIsRecordedAndCast(): void
     {
@@ -372,6 +416,19 @@ final class MalformedScalarRecordingTest extends TestCase
             [new MalformedPrimitive('maxLength', MalformedPrimitive::KIND_INTEGER, 'abc')],
             MalformedPrimitiveRecorder::forObject($questionnaire->item[0]),
         );
+        // A resource's own element and a data type's element are read by other XML normalizers.
+        $product = FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize(
+            '<BiologicallyDerivedProduct xmlns="http://hl7.org/fhir"><quantity value="abc"/></BiologicallyDerivedProduct>',
+        );
+        self::assertIsObject($product);
+        self::assertSame(0, $product->quantity);
+
+        $library = FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize(
+            '<Library xmlns="http://hl7.org/fhir"><status value="draft"/><type><text value="t"/></type>'
+                . '<parameter><use value="in"/><min value="abc"/><type value="string"/></parameter></Library>',
+        );
+        self::assertIsObject($library);
+        self::assertSame(0, $library->parameter[0]->min);
     }
 
     private function xmlParameter(string $valueElement): object
