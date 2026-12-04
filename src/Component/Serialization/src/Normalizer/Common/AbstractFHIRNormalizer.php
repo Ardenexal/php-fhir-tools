@@ -892,9 +892,14 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
      * alongside children. An array with neither `@value` nor `extension` is an element with nothing
      * in it, like `<valueInteger><value value="0"/></valueInteger>` in `R4.Observation-ex-pain.xml`.
      *
-     * JSON types its own scalars, so only a `boolean` written as something other than `true` or
-     * `false` is recorded, such as `"valueBoolean": 1` in `R5.group-choice-bad3`. Integer text is out
-     * of reach there: `json_decode()` has already turned it into a number.
+     * JSON types its own scalars, so what is judged there is the JSON type first. A `boolean` written
+     * as something other than `true` or `false` is recorded, such as `"valueBoolean": 1` in
+     * `R5.group-choice-bad3`. An `integer` written as a string or boolean is recorded as not a JSON
+     * number, as the reference validator reports `"valueDecimal": "1.2"` in `R4.cs-order-prop-r4`;
+     * then its text, or the text of a JSON number, is judged by the same rule as XML text, so
+     * `"abc"`, `true`, `1.5` and `2147483648` are recorded as malformed integers and `"5"` is not.
+     * The text of a JSON number is its re-encoding: `json_decode()` has already turned `1e2` into
+     * `100.0`.
      *
      * @param object      $object       the model object being read into, and the record's key
      * @param string      $propertyName the model property the value is written to
@@ -909,11 +914,33 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
         }
 
         if ($format === 'json') {
-            if ($phpType === 'bool' && $rawValue !== null && !is_bool($rawValue)) {
+            if ($rawValue === null) {
+                return;
+            }
+
+            if ($phpType === 'bool') {
+                if (!is_bool($rawValue)) {
+                    MalformedPrimitiveRecorder::record(
+                        $object,
+                        new MalformedPrimitive($propertyName, MalformedPrimitive::KIND_BOOLEAN, (string) json_encode($rawValue)),
+                    );
+                }
+
+                return;
+            }
+
+            if (is_string($rawValue) || is_bool($rawValue)) {
                 MalformedPrimitiveRecorder::record(
                     $object,
-                    new MalformedPrimitive($propertyName, MalformedPrimitive::KIND_BOOLEAN, (string) json_encode($rawValue)),
+                    new MalformedPrimitive($propertyName, MalformedPrimitive::KIND_NOT_JSON_NUMBER, (string) json_encode($rawValue)),
                 );
+            }
+
+            // The reference validator quotes a JSON string's content in its message, not the string.
+            $lexeme = is_string($rawValue) ? $rawValue : (string) json_encode($rawValue);
+
+            if (!self::isIntegerLexeme($lexeme)) {
+                MalformedPrimitiveRecorder::record($object, new MalformedPrimitive($propertyName, MalformedPrimitive::KIND_INTEGER, $lexeme));
             }
 
             return;
@@ -953,16 +980,23 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
             return;
         }
 
-        // FHIR's integer is a signed 32-bit value with no leading zeros; positiveInt and unsignedInt
-        // narrow the range further, which is a separate rule this does not judge.
-        $isInteger = preg_match('/\A(0|[-+]?[1-9][0-9]*)\z/', $lexeme) === 1
+        if (!self::isIntegerLexeme($lexeme)) {
+            MalformedPrimitiveRecorder::record($object, new MalformedPrimitive($propertyName, MalformedPrimitive::KIND_INTEGER, $lexeme));
+        }
+    }
+
+    /**
+     * Whether the text is a FHIR `integer`: a signed 32-bit value with no leading zeros.
+     *
+     * `positiveInt` and `unsignedInt` narrow the range further, which is a separate rule this does not
+     * judge.
+     */
+    private static function isIntegerLexeme(string $lexeme): bool
+    {
+        return preg_match('/\A(0|[-+]?[1-9][0-9]*)\z/', $lexeme) === 1
             && strlen(ltrim($lexeme, '+-')) <= 10
             && (int) $lexeme >= -2147483648
             && (int) $lexeme <= 2147483647;
-
-        if (!$isInteger) {
-            MalformedPrimitiveRecorder::record($object, new MalformedPrimitive($propertyName, MalformedPrimitive::KIND_INTEGER, $lexeme));
-        }
     }
 
     /**
@@ -974,13 +1008,12 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
      * variant: validation would report it as a malformed decimal as well as a malformed boolean
      * (#231), and it would be written back out as `valueDecimal`, as `1` would be as `valueInteger`.
      *
-     * A non-boolean value is converted the way the XML reader converts one, after
-     * {@see recordMalformedScalar()} has kept the original text for validation to report.
+     * The same holds for an `integer` variant (#262): held as decoded, `"valueInteger": "abc"` would be
+     * reported as a malformed decimal, and `"5"` or `true` re-typed without any finding.
      *
-     * An `integer` value is left as decoded, which leaves the same problem open for that variant:
-     * `"valueInteger": "abc"` is still reported as a malformed decimal, and `"5"` or `true` is re-typed
-     * without any finding. Converting is not the fix there, because `recordMalformedScalar()` records
-     * nothing for a JSON integer, so turning `"abc"` into `0` would drop the only finding it gets.
+     * So a value that is not a `bool` for a boolean variant, or not an `int` for an integer variant,
+     * is converted the way the XML reader converts one, after {@see recordMalformedScalar()} has kept
+     * the original for validation to report.
      *
      * @param string $phpType  the variant's PHP type
      * @param string $fhirType the variant's FHIR type
@@ -989,6 +1022,10 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
     {
         if ($phpType === 'bool' && $value !== null && !is_bool($value)) {
             return filter_var($value, FILTER_VALIDATE_BOOLEAN);
+        }
+
+        if ($phpType === 'int' && (is_string($value) || is_bool($value) || is_float($value))) {
+            return (int) $value;
         }
 
         if (($fhirType === 'decimal' || $fhirType === 'http://hl7.org/fhirpath/System.Decimal') && is_numeric($value)) {
