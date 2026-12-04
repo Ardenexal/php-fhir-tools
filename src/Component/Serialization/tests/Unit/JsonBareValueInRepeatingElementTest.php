@@ -123,4 +123,96 @@ final class JsonBareValueInRepeatingElementTest extends TestCase
 
         FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize($json);
     }
+
+    /**
+     * A `null` for the whole repeating element is refused with the "not a Null" wording (#268).
+     *
+     * It used to reach the model's `array` property and fail with "Cannot assign null to property …
+     * of type array". A `null` *item* inside a primitive array stays legal; see
+     * {@see testANullItemInARepeatingPrimitiveIsKept()}.
+     *
+     * @return iterable<string, array{string, string}>
+     */
+    public static function nullsForRepeatingElements(): iterable
+    {
+        // The issue's case.
+        yield 'complex type repeating primitive' => [
+            '{"resourceType":"Patient","name":[{"given":null}]}',
+            'The property given must be a JSON Array, not a Null (at HumanName)',
+        ];
+        yield 'resource repeating code' => [
+            '{"resourceType":"AllergyIntolerance","patient":{"reference":"Patient/1"},"category":null}',
+            'The property category must be a JSON Array, not a Null (at AllergyIntolerance)',
+        ];
+        yield 'backbone element repeating code' => [
+            '{"resourceType":"Location","hoursOfOperation":[{"daysOfWeek":null}]}',
+            'The property daysOfWeek must be a JSON Array, not a Null (at Location.hoursOfOperation)',
+        ];
+        yield 'resource repeating complex' => [
+            '{"resourceType":"Patient","identifier":null}',
+            'The property identifier must be a JSON Array, not a Null (at Patient)',
+        ];
+        yield 'complex type repeating complex' => [
+            '{"resourceType":"Patient","maritalStatus":{"coding":null}}',
+            'The property coding must be a JSON Array, not a Null (at CodeableConcept)',
+        ];
+        yield 'backbone element repeating complex' => [
+            '{"resourceType":"Patient","contact":[{"telecom":null}]}',
+            'The property telecom must be a JSON Array, not a Null (at Patient.contact)',
+        ];
+        yield 'resource extension' => [
+            '{"resourceType":"Patient","extension":null}',
+            'The property extension must be a JSON Array, not a Null (at Patient)',
+        ];
+        yield 'complex type extension' => [
+            '{"resourceType":"Patient","name":[{"extension":null}]}',
+            'The property extension must be a JSON Array, not a Null (at HumanName)',
+        ];
+        yield 'backbone element modifierExtension' => [
+            '{"resourceType":"Patient","contact":[{"modifierExtension":null}]}',
+            'The property modifierExtension must be a JSON Array, not a Null (at Patient.contact)',
+        ];
+        // A typed extension class reads its own `extension` through the same guard.
+        yield 'typed extension extension' => [
+            '{"resourceType":"Patient","extension":[{"url":"http://hl7.org/fhir/StructureDefinition/patient-mothersMaidenName","extension":null}]}',
+            'The property extension must be a JSON Array, not a Null (at Extension)',
+        ];
+        // The `_given` sibling does not make a whole-element null legal.
+        yield 'null beside its extension array' => [
+            '{"resourceType":"Patient","name":[{"given":null,"_given":[{"id":"a"}]}]}',
+            'The property given must be a JSON Array, not a Null (at HumanName)',
+        ];
+    }
+
+    #[DataProvider('nullsForRepeatingElements')]
+    public function testANullForARepeatingElementIsRefused(string $json, string $message): void
+    {
+        $this->expectException(FHIRConformanceViolationException::class);
+        $this->expectExceptionMessage($message);
+
+        FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize($json);
+    }
+
+    /**
+     * The guard does not depend on the FHIR version.
+     */
+    public function testANullForARepeatingElementIsRefusedInR5(): void
+    {
+        $this->expectException(FHIRConformanceViolationException::class);
+        $this->expectExceptionMessage('The property identifier must be a JSON Array, not a Null (at Patient)');
+
+        FHIRSerializationService::createDefault(FhirVersion::R5)->deserialize('{"resourceType":"Patient","identifier":null}');
+    }
+
+    /**
+     * A `null` item inside a repeating primitive lines it up with its `_x` array, and still reads.
+     */
+    public function testANullItemInARepeatingPrimitiveIsKept(): void
+    {
+        $json = '{"resourceType":"Patient","name":[{"given":["a",null],"_given":[null,{"extension":[{"url":"http://example.org/x","valueString":"y"}]}]}]}';
+
+        $service = FHIRSerializationService::createDefault(FhirVersion::R4);
+
+        self::assertJsonStringEqualsJsonString($json, $service->serializeToJson($service->deserialize($json)));
+    }
 }
