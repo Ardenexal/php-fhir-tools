@@ -227,6 +227,52 @@ final class FHIRValidationServiceIntegrationTest extends TestCase
         self::assertSame($expected, $findings);
     }
 
+    /**
+     * A JSON `integer` element that is not a choice is reported the same way as a `valueInteger` (#270).
+     *
+     * @return iterable<string, array{string, list<string>}>
+     */
+    public static function malformedJsonPlainIntegers(): iterable
+    {
+        $notANumber = 'item[0].maxLength — Error parsing JSON: the primitive value must be a number';
+
+        yield 'string'         => ['"abc"', [$notANumber, "item[0].maxLength — The value 'abc' is not a valid integer"]];
+        yield 'numeric string' => ['"5"', [$notANumber]];
+        yield 'boolean'        => ['true', [$notANumber, "item[0].maxLength — The value 'true' is not a valid integer"]];
+        yield 'fraction'       => ['1.5', ["item[0].maxLength — The value '1.5' is not a valid integer"]];
+    }
+
+    /**
+     * @param list<string> $expected
+     */
+    #[DataProvider('malformedJsonPlainIntegers')]
+    public function testMalformedJsonPlainIntegerIsReportedAsAnInteger(string $json, array $expected): void
+    {
+        $resource = FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize(
+            '{"resourceType":"Questionnaire","status":"draft","item":[{"linkId":"a","type":"string","maxLength":' . $json . '}]}',
+        );
+        $report = OracleValidationServiceFactory::create(FhirVersion::R4)->validate($resource);
+
+        $findings = array_map(static fn ($v): string => $v->path . ' — ' . $v->message, $report->errors());
+
+        self::assertSame($expected, $findings);
+    }
+
+    /**
+     * A JSON `boolean` element that is not a choice is reported the same way as a `valueBoolean` (#270).
+     */
+    public function testMalformedJsonPlainBooleanIsReportedAsABoolean(): void
+    {
+        $resource = FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize(
+            '{"resourceType":"Questionnaire","status":"draft","item":[{"linkId":"a","type":"string","required":"abc"}]}',
+        );
+        $report = OracleValidationServiceFactory::create(FhirVersion::R4)->validate($resource);
+
+        $findings = array_map(static fn ($v): string => $v->path . ' — ' . $v->message, $report->errors());
+
+        self::assertSame(["item[0].required — Boolean values must be 'true' or 'false'"], $findings);
+    }
+
     public function testBuiltInCountViolationLandsInErrorBucket(): void
     {
         $fixture = new CountConstraintFixture(identifier: []);
