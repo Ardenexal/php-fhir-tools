@@ -13,6 +13,14 @@ use Ardenexal\FHIRTools\Component\Models\R4\Resource\TestScriptResource;
 use Ardenexal\FHIRTools\Component\Serialization\Exception\FHIRConformanceViolationException;
 use Ardenexal\FHIRTools\Component\Serialization\FHIRSerializationService;
 use Ardenexal\FHIRTools\Component\Serialization\FhirVersion;
+use Ardenexal\FHIRTools\Component\Serialization\Normalizer\Common\AbstractFHIRNormalizer;
+use Ardenexal\FHIRTools\Component\Serialization\Normalizer\Json\FHIRResourceJsonNormalizer;
+use Ardenexal\FHIRTools\Component\Serialization\Normalizer\Json\FHIRComplexTypeJsonNormalizer;
+use Ardenexal\FHIRTools\Component\Serialization\Normalizer\Json\FHIRBackboneElementJsonNormalizer;
+use Ardenexal\FHIRTools\Component\Serialization\Normalizer\Xml\FHIRResourceXmlNormalizer;
+use Ardenexal\FHIRTools\Component\Serialization\Normalizer\Xml\FHIRComplexTypeXmlNormalizer;
+use Ardenexal\FHIRTools\Component\Serialization\Normalizer\Xml\FHIRBackboneElementXmlNormalizer;
+use Ardenexal\FHIRTools\Component\Serialization\Normalizer\Xml\FHIRPrimitiveTypeXmlNormalizer;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -23,6 +31,15 @@ use PHPUnit\Framework\TestCase;
  * element on its own (#276).
  */
 #[CoversClass(FHIRSerializationService::class)]
+#[CoversClass(AbstractFHIRNormalizer::class)]
+#[CoversClass(FHIRResourceJsonNormalizer::class)]
+#[CoversClass(FHIRComplexTypeJsonNormalizer::class)]
+#[CoversClass(FHIRBackboneElementJsonNormalizer::class)]
+#[CoversClass(FHIRResourceXmlNormalizer::class)]
+#[CoversClass(FHIRComplexTypeXmlNormalizer::class)]
+#[CoversClass(FHIRBackboneElementXmlNormalizer::class)]
+#[CoversClass(FHIRPrimitiveTypeXmlNormalizer::class)]
+#[CoversClass(FhirVersion::class)]
 final class PrimitiveElementIdTest extends TestCase
 {
     private const string EXTENSION = '[{"url":"http://example.org/x","valueString":"v"}]';

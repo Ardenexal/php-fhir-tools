@@ -10,6 +10,7 @@ use Ardenexal\FHIRTools\Component\Models\R4\Resource\PatientResource;
 use Ardenexal\FHIRTools\Component\Models\R4\Resource\QuestionnaireResource;
 use Ardenexal\FHIRTools\Component\Serialization\FhirVersion;
 use Ardenexal\FHIRTools\Component\Serialization\FHIRSerializationService;
+use Ardenexal\FHIRTools\Component\Serialization\Normalizer\Xml\FHIRResourceXmlNormalizer;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -27,6 +28,7 @@ use PHPUnit\Framework\TestCase;
  * stays green while an absent optional element — the common case in production — throws on read.
  */
 #[CoversClass(FHIRSerializationService::class)]
+#[CoversClass(FHIRResourceXmlNormalizer::class)]
 final class MinimalPayloadDeserializationTest extends TestCase
 {
     /** A Patient carrying required fields only: every optional element is absent. */
