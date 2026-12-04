@@ -196,6 +196,37 @@ final class FHIRValidationServiceIntegrationTest extends TestCase
         self::assertSame($expected, $findings);
     }
 
+    /**
+     * A `positiveInt` or `unsignedInt` choice gets the findings a `valueInteger` gets (#271).
+     *
+     * @return iterable<string, array{string, string, list<string>}>
+     */
+    public static function malformedJsonWrappedIntegers(): iterable
+    {
+        $notANumber = 'parameter[0].value — Error parsing JSON: the primitive value must be a number';
+
+        yield 'positiveInt string'         => ['valuePositiveInt', '"abc"', [$notANumber, "parameter[0].value — The value 'abc' is not a valid integer"]];
+        yield 'positiveInt numeric string' => ['valuePositiveInt', '"5"', [$notANumber]];
+        yield 'unsignedInt boolean'        => ['valueUnsignedInt', 'true', [$notANumber, "parameter[0].value — The value 'true' is not a valid integer"]];
+        yield 'unsignedInt beyond 64 bits' => ['valueUnsignedInt', '1e20', ["parameter[0].value — The value '1.0e+20' is not a valid integer"]];
+    }
+
+    /**
+     * @param list<string> $expected
+     */
+    #[DataProvider('malformedJsonWrappedIntegers')]
+    public function testMalformedJsonPositiveOrUnsignedIntIsReportedAsAnInteger(string $key, string $json, array $expected): void
+    {
+        $resource = FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize(
+            '{"resourceType":"Parameters","parameter":[{"name":"count","' . $key . '":' . $json . '}]}',
+        );
+        $report = OracleValidationServiceFactory::create(FhirVersion::R4)->validate($resource);
+
+        $findings = array_map(static fn ($v): string => $v->path . ' — ' . $v->message, $report->errors());
+
+        self::assertSame($expected, $findings);
+    }
+
     public function testBuiltInCountViolationLandsInErrorBucket(): void
     {
         $fixture = new CountConstraintFixture(identifier: []);
