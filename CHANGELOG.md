@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- [Serialization] The JSON reader now refuses a JSON object or array where a primitive belongs, such as `"valueString": {"text": "x"}`, with `FHIRConformanceViolationException`: "The property valueString must be a simple value, not an Object (at Parameters.parameter)". It used to read a one-key object's value as the primitive, so the example became `"x"` and validation reported nothing. This covers single and repeating primitive elements, primitive choice variants and extension values. A `bool` or `int` element now gets the same message instead of a type error. (#230)
 - [Validation] `FHIRQuestionnaireValidator` now enforces a `minValue`, `maxValue` or `maxSize` limit held as an `IntegerPrimitive` or `DecimalPrimitive`, as in a Questionnaire built in memory. Such a limit used to be skipped, so an answer of 99 passed a `maxValue` of 5. An integer answer held as an `IntegerPrimitive` is compared by its value too (#258)
 
 ## [0.8.0] - 2026-11-25

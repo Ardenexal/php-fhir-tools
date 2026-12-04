@@ -1336,6 +1336,85 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
     }
 
     /**
+     * Reject a JSON object or array supplied where FHIR JSON requires a single primitive value.
+     *
+     * A primitive is a bare JSON string, number or boolean; its `id` and extensions travel in the
+     * `_name` sibling, never inside the value. Before this guard the primitive normalizer read a
+     * one-key object as its only value, so `"valueString": {"text": "x"}` became `"x"` and nothing
+     * was left for validation to report (#230). An array was read the same way, and a bare `bool` or
+     * `int` property failed with an opaque type error instead.
+     *
+     * This is a shape error, so it is refused like the other two above rather than recorded for
+     * validation the way malformed `boolean` text is. The message follows the reference validator's
+     * "The property … must be a simple value, not an Object".
+     *
+     * `null` passes: FHIR uses it as a placeholder that aligns a repeating primitive with its `_name`
+     * extension array.
+     *
+     * @throws FHIRSerializationException when $value is a JSON object or array
+     */
+    protected static function assertPrimitiveIsSimpleValue(string $elementName, mixed $value, string $ownerType): void
+    {
+        if (!is_array($value)) {
+            return;
+        }
+
+        // `json_decode(..., true)` gives a JSON array as a list and a JSON object as a map. `{}`
+        // and `[]` both decode to an empty list, so an empty value is described as an Array.
+        $found = array_is_list($value) ? 'an Array' : 'an Object';
+
+        throw FHIRConformanceViolationException::inFormat('json', sprintf('The property %s must be a simple value, not %s (at %s)', $elementName, $found, self::shortTypeName($ownerType)));
+    }
+
+    /**
+     * Check the JSON shape of a primitive or scalar property before it is read.
+     *
+     * A single-valued property must hold a simple value. A repeating one must be a JSON array whose
+     * items are simple values or `null`. Properties of any other kind are left alone.
+     *
+     * @throws FHIRSerializationException when the value has the wrong JSON shape
+     */
+    protected static function assertJsonPrimitivePropertyShape(?PropertyMetadata $meta, string $elementName, mixed $value, string $ownerType): void
+    {
+        if ($meta === null || ($meta->propertyKind !== 'primitive' && $meta->propertyKind !== 'scalar')) {
+            return;
+        }
+
+        if (!$meta->isArray) {
+            self::assertPrimitiveIsSimpleValue($elementName, $value, $ownerType);
+
+            return;
+        }
+
+        if (!is_array($value)) {
+            return;
+        }
+
+        self::assertRepeatingElementIsArray($elementName, $value, $ownerType);
+
+        foreach ($value as $item) {
+            self::assertPrimitiveIsSimpleValue($elementName, $item, $ownerType);
+        }
+    }
+
+    /**
+     * Check the JSON shape of a choice variant before it is read, when the variant is a primitive.
+     *
+     * $phpType is the variant's PHP type: a builtin (`bool`, `int`, `string`) for the variants
+     * generated as bare scalars, or a primitive wrapper class. Complex variants are left alone.
+     *
+     * @param string $jsonKey the variant's JSON name, such as `valueString`
+     *
+     * @throws FHIRSerializationException when a primitive variant holds a JSON object or array
+     */
+    protected function assertJsonChoiceVariantShape(string $jsonKey, string $phpType, mixed $value, string $ownerType): void
+    {
+        if ($this->isBuiltinType($phpType) || $this->hasFHIRPrimitiveAttribute($phpType)) {
+            self::assertPrimitiveIsSimpleValue($jsonKey, $value, $ownerType);
+        }
+    }
+
+    /**
      * Was this XML element present in the document but carrying nothing an element can hold?
      *
      * Symfony's XmlEncoder decodes `<entry/>` and `<code>\n</code>` to the empty or whitespace-only
