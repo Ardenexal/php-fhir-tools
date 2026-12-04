@@ -234,8 +234,9 @@ class FHIRBackboneElementJsonNormalizer extends AbstractFHIRNormalizer
                             if (array_key_exists('value', $normalizedValue)) {
                                 $data[$jsonKey] = $normalizedValue['value'];
                             }
-                            if ($includeExtensions && isset($normalizedValue['extensions'])) {
-                                $data['_' . $jsonKey] = ['extension' => $normalizedValue['extensions']];
+                            $underscore = self::jsonUnderscoreEntry($normalizedValue, $includeExtensions);
+                            if ($underscore !== null) {
+                                $data['_' . $jsonKey] = $underscore;
                             }
                         }
                     } else {
@@ -253,12 +254,12 @@ class FHIRBackboneElementJsonNormalizer extends AbstractFHIRNormalizer
                 }
             }
 
-            if ($meta?->propertyKind === 'primitive' && is_array($value)) {
-                $normalizedArray = $this->normalizeArrayWithExtensions($value, $jsonKey, $fhirContext, $context);
+            if (($meta?->propertyKind === 'primitive' || $meta?->propertyKind === 'scalar') && is_array($value)) {
+                $normalizedArray = $this->normalizeArrayWithExtensions($value, $jsonKey, $fhirContext, $context, $meta);
                 if ($normalizedArray !== null) {
                     $data[$jsonKey] = $normalizedArray['values'];
-                    if (isset($normalizedArray['extensions']) && $includeExtensions) {
-                        $data['_' . $jsonKey] = $normalizedArray['extensions'];
+                    if (isset($normalizedArray['underscore'])) {
+                        $data['_' . $jsonKey] = $normalizedArray['underscore'];
                     }
                 }
                 continue;
@@ -271,8 +272,9 @@ class FHIRBackboneElementJsonNormalizer extends AbstractFHIRNormalizer
                     if (array_key_exists('value', $normalizedValue)) {
                         $data[$jsonKey] = $normalizedValue['value'];
                     }
-                    if ($includeExtensions && isset($normalizedValue['extensions'])) {
-                        $data['_' . $jsonKey] = ['extension' => $normalizedValue['extensions']];
+                    $underscore = self::jsonUnderscoreEntry($normalizedValue, $includeExtensions);
+                    if ($underscore !== null) {
+                        $data['_' . $jsonKey] = $underscore;
                     }
                 }
             } else {

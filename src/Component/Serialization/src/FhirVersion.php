@@ -30,4 +30,13 @@ enum FhirVersion: string
     {
         return "Ardenexal\\FHIRTools\\Component\\Models\\{$this->value}\\DataType\\Extension";
     }
+
+    /**
+     * Return the FQCN of the core primitive wrapper class for a FHIR primitive type, such as
+     * `integer` → `Models\R4\Primitive\IntegerPrimitive`. The class may not exist.
+     */
+    public function primitiveFqcn(string $fhirType): string
+    {
+        return "Ardenexal\\FHIRTools\\Component\\Models\\{$this->value}\\Primitive\\" . ucfirst($fhirType) . 'Primitive';
+    }
 }

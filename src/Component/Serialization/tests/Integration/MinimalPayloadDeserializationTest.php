@@ -10,6 +10,7 @@ use Ardenexal\FHIRTools\Component\Models\R4\Resource\PatientResource;
 use Ardenexal\FHIRTools\Component\Models\R4\Resource\QuestionnaireResource;
 use Ardenexal\FHIRTools\Component\Serialization\FhirVersion;
 use Ardenexal\FHIRTools\Component\Serialization\FHIRSerializationService;
+use Ardenexal\FHIRTools\Component\Serialization\Normalizer\Xml\FHIRResourceXmlNormalizer;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -27,6 +28,7 @@ use PHPUnit\Framework\TestCase;
  * stays green while an absent optional element — the common case in production — throws on read.
  */
 #[CoversClass(FHIRSerializationService::class)]
+#[CoversClass(FHIRResourceXmlNormalizer::class)]
 final class MinimalPayloadDeserializationTest extends TestCase
 {
     /** A Patient carrying required fields only: every optional element is absent. */
@@ -167,6 +169,28 @@ final class MinimalPayloadDeserializationTest extends TestCase
         self::assertNull($patient->gender);
         self::assertNull($patient->birthDate);
         self::assertSame([], $patient->name);
+    }
+
+    /**
+     * A resource element with no children decodes to an empty string, not an array, and used to
+     * fail with "no supporting normalizer found".
+     */
+    #[DataProvider('emptyResourceXml')]
+    public function testXmlResourceWithNoChildrenDeserializes(string $xml): void
+    {
+        $patient = FHIRSerializationService::createDefault()->deserializeFromXml($xml, PatientResource::class);
+
+        self::assertInstanceOf(PatientResource::class, $patient);
+        self::assertNull($patient->birthDate);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function emptyResourceXml(): iterable
+    {
+        yield 'self-closing' => ['<Patient xmlns="http://hl7.org/fhir"/>'];
+        yield 'whitespace only' => ["<Patient xmlns=\"http://hl7.org/fhir\">\n  </Patient>"];
     }
 
     /**

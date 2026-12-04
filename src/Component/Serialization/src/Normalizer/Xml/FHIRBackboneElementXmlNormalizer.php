@@ -164,6 +164,10 @@ class FHIRBackboneElementXmlNormalizer extends AbstractFHIRNormalizer
                         }
                     }
                     $denormalizedValue = null;
+                } elseif ($meta !== null && $meta->propertyKind === 'scalar' && $meta->isArray) {
+                    // Repeating bool/int/decimal (`array<IntegerPrimitive|int>`): same path as
+                    // FHIRComplexTypeXmlNormalizer, so item ids and extensions survive (#276).
+                    $denormalizedValue = $this->denormalizeScalarArrayFromXml($object, $elementName, $meta, $value, $context);
                 } elseif ($meta !== null && $meta->phpItemClass !== null && $this->denormalizer !== null) {
                     $phpItemClass = $meta->phpItemClass;
                     $items        = $this->unwrapXmlValue($value, 'array');
@@ -323,7 +327,12 @@ class FHIRBackboneElementXmlNormalizer extends AbstractFHIRNormalizer
                 continue;
             }
 
-            if ($this->isPrimitiveWithExtensions($value)) {
+            if (is_array($value) && ($meta?->propertyKind === 'primitive' || $meta?->propertyKind === 'scalar')) {
+                $normalizedValue = $this->normalizePrimitiveArrayForXml($value, $context, $includeExtensions);
+                if ($normalizedValue !== null) {
+                    $data[$xmlKey] = $normalizedValue;
+                }
+            } elseif ($this->isPrimitiveWithExtensions($value)) {
                 $normalizedValue = $this->normalizePrimitiveWithExtensions($value, 'xml', $context, $includeExtensions);
                 if ($normalizedValue !== null) {
                     $data[$xmlKey] = $normalizedValue;

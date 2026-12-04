@@ -216,6 +216,7 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
 
         $result = [];
         $raw    = self::modelAccessor()->readInitializedValue($value, 'value');
+        $id     = self::modelAccessor()->readInitializedValue($value, 'id');
 
         // Each conversion below tests its own input, so running them on a null read is a no-op and
         // the guarded read needs no initialisation branch of its own.
@@ -232,6 +233,12 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
             if ($this->isDecimalPrimitive($value)) {
                 $raw = (float) $raw;
             }
+        }
+
+        // An id-only element is kept, but not when stripping its extensions leaves it with no value:
+        // an `id` alone would break ele-1 ("must have a @value or children").
+        if (is_string($id) && ($raw !== null || $includeExtensions)) {
+            $result[($format === 'xml') ? '@id' : 'id'] = $id;
         }
 
         if ($raw !== null) {
@@ -256,6 +263,31 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
         }
 
         return empty($result) ? null : $result;
+    }
+
+    /**
+     * Build the JSON `_x` object for a primitive from its normalizePrimitiveWithExtensions() result.
+     *
+     * The object carries the primitive's `id` and its extensions. Extensions are left out when
+     * `$includeExtensions` is false; the `id` is not an extension, so it stays whenever the result has one.
+     *
+     * @param array<string, mixed> $normalized
+     *
+     * @return array<string, mixed>|null null when the primitive has neither
+     */
+    protected static function jsonUnderscoreEntry(array $normalized, bool $includeExtensions): ?array
+    {
+        $entry = [];
+
+        if (isset($normalized['id'])) {
+            $entry['id'] = $normalized['id'];
+        }
+
+        if ($includeExtensions && isset($normalized['extensions'])) {
+            $entry['extension'] = $normalized['extensions'];
+        }
+
+        return $entry === [] ? null : $entry;
     }
 
     /**
@@ -288,23 +320,26 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
     /**
      * Serialize an array of primitives into parallel FHIR JSON arrays.
      *
-     * Returns ['values' => [...], 'extensions' => [...]] where 'extensions' is only present
-     * when at least one item carries an extension.
+     * Returns ['values' => [...], 'underscore' => [...]] where 'underscore' is the parallel `_x`
+     * array, present only when at least one item carries an `id` or an extension.
+     *
+     * A native scalar item of a repeating boolean/integer/decimal (`$meta` kind `scalar`) is written
+     * as a JSON number, as the single-valued element is.
      *
      * @param array<mixed>         $array
      * @param array<string, mixed> $context
      *
      * @return array<string, mixed>|null
      */
-    protected function normalizeArrayWithExtensions(array $array, string $propertyName, FHIRSerializationContext $fhirContext, array $context): ?array
+    protected function normalizeArrayWithExtensions(array $array, string $propertyName, FHIRSerializationContext $fhirContext, array $context, ?PropertyMetadata $meta = null): ?array
     {
         if (empty($array)) {
             return null;
         }
 
         $normalizedValues = [];
-        $extensions       = [];
-        $hasExtensions    = false;
+        $underscore       = [];
+        $hasUnderscore    = false;
 
         foreach ($array as $index => $item) {
             if ($this->shouldOmitValue($item, $fhirContext)) {
@@ -316,12 +351,8 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
                 if ($primitiveResult !== null) {
                     // An extension-only occurrence has no value key; FHIR JSON writes null in its slot.
                     $normalizedValues[$index] = $primitiveResult['value'] ?? null;
-                    if (isset($primitiveResult['extensions']) && $fhirContext->includeExtensions) {
-                        $extensions[$index] = ['extension' => $primitiveResult['extensions']];
-                        $hasExtensions      = true;
-                    } else {
-                        $extensions[$index] = null;
-                    }
+                    $underscore[$index]       = self::jsonUnderscoreEntry($primitiveResult, $fhirContext->includeExtensions);
+                    $hasUnderscore            = $hasUnderscore || $underscore[$index] !== null;
                 }
             } else {
                 if (is_array($item)) {
@@ -333,8 +364,8 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
                 }
 
                 if ($normalizedItem !== null && !$this->shouldOmitValue($normalizedItem, $fhirContext)) {
-                    $normalizedValues[$index] = $normalizedItem;
-                    $extensions[$index]       = null;
+                    $normalizedValues[$index] = $this->castNumericScalarForJson($normalizedItem, $meta);
+                    $underscore[$index]       = null;
                 }
             }
         }
@@ -345,13 +376,13 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
 
         $result = ['values' => array_values($normalizedValues)];
 
-        if ($hasExtensions) {
-            $sparseExtensions = [];
+        if ($hasUnderscore) {
+            $sparseUnderscore = [];
             $valueIndices     = array_keys($normalizedValues);
             foreach ($valueIndices as $originalIndex => $valueIndex) {
-                $sparseExtensions[$originalIndex] = $extensions[$valueIndex] ?? null;
+                $sparseUnderscore[$originalIndex] = $underscore[$valueIndex] ?? null;
             }
-            $result['extensions'] = array_values($sparseExtensions);
+            $result['underscore'] = array_values($sparseUnderscore);
         }
 
         return $result;
@@ -533,7 +564,7 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
     }
 
     /**
-     * Second-pass: attach underscore-prefixed extension data to already-denormalized primitive properties.
+     * Second-pass: attach each JSON `_x` object's `id` and extensions to the primitive property it names.
      *
      * @param array<string, mixed>            $data
      * @param array<string, PropertyMetadata> $metaMap
@@ -564,16 +595,16 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
             }
 
             // A boolean/integer/decimal element is a native scalar that also admits its primitive
-            // wrapper (#207); it reaches this pass as `scalar`, and only its single-valued form is
-            // wrapped here. A repeating one is not: its `array` type names no wrapper class.
-            $isWrappableScalar = $meta->propertyKind === 'scalar' && !$meta->isArray;
+            // wrapper (#207); it reaches this pass as `scalar`. A repeating one, such as
+            // `TestScript.metadata.capability.origin`, is `array<IntegerPrimitive|int>`.
+            $isWrappableScalar = $meta->propertyKind === 'scalar';
 
             if (($meta->propertyKind !== 'primitive' && !$isWrappableScalar) || !$accessor->hasProperty($object, $baseName)) {
                 continue;
             }
 
             if (!$meta->isArray) {
-                if (!self::carriesPrimitiveExtensions($extData)) {
+                if (!self::carriesPrimitiveElementData($extData)) {
                     continue;
                 }
 
@@ -590,7 +621,7 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
                     $accessor->writeValue($object, $baseName, $current);
                 }
 
-                $this->writePrimitiveExtensions($current, $extData, $format, $context);
+                $this->writePrimitiveElementData($current, $extData, $format, $context);
             } else {
                 if (!is_array($extData)) {
                     continue;
@@ -610,33 +641,44 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
                 $maxLen = max(count($currentArray), count($extData));
 
                 for ($i = 0; $i < $maxLen; ++$i) {
-                    $extEntry         = $extData[$i] ?? null;
-                    $hasExtensionData = is_array($extEntry) && isset($extEntry['extension']) && is_array($extEntry['extension']);
+                    $extEntry       = $extData[$i] ?? null;
+                    $hasElementData = self::carriesPrimitiveElementData($extEntry);
 
                     if (!isset($currentArray[$i]) || !is_object($currentArray[$i])) {
-                        if (!$hasExtensionData) {
+                        if (!$hasElementData) {
                             continue;
                         }
 
-                        $primitiveClass = $meta->phpItemClass ?? $this->resolvePrimitiveArrayItemClass($object, $meta->fhirType, $metaMap);
+                        $primitiveClass = $meta->phpItemClass
+                            ?? $this->resolvePrimitiveArrayItemClass($object, $meta->fhirType, $metaMap)
+                            ?? $this->corePrimitiveClass($meta->fhirType);
                         if ($primitiveClass === null || $this->denormalizer === null) {
                             continue;
                         }
 
-                        $currentArray[$i] = $this->denormalizer->denormalize(null, $primitiveClass, $format, $context);
+                        // A repeating boolean/integer/decimal item is still a native scalar here; it is
+                        // wrapped with its value.
+                        $rawItem = isset($currentArray[$i]) && is_scalar($currentArray[$i]) ? $currentArray[$i] : null;
+                        $wrapped = $isWrappableScalar
+                            ? $this->wrapScalarLeniently($object, $baseName, $primitiveClass, $rawItem, $format ?? 'json', $context)
+                            : $this->denormalizer->denormalize($rawItem, $primitiveClass, $format, $context);
+
+                        if (!is_object($wrapped)) {
+                            continue;
+                        }
+
+                        $currentArray[$i] = $wrapped;
                     }
 
                     if (!$accessor->hasProperty($currentArray[$i], 'extension')) {
                         continue;
                     }
 
-                    if ($hasExtensionData) {
-                        $accessor->writeValue(
-                            $currentArray[$i],
-                            'extension',
-                            $this->denormalizeExtensionArray($extEntry['extension'], $format, $context),
-                        );
-                    } elseif (!$accessor->isPropertyInitialized($currentArray[$i], 'extension')) {
+                    if ($hasElementData) {
+                        $this->writePrimitiveElementData($currentArray[$i], $extEntry, $format, $context);
+                    }
+
+                    if (!$accessor->isPropertyInitialized($currentArray[$i], 'extension')) {
                         // Only an unwritten slot gets the default; an explicit null is left alone.
                         $accessor->writeValue($currentArray[$i], 'extension', []);
                     }
@@ -648,10 +690,10 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
     }
 
     /**
-     * Attach a JSON `_<choiceKey>` extension (e.g. `_valueString`) to the choice property it names.
+     * Attach a JSON `_<choiceKey>` object's `id` and extensions (e.g. `_valueString`) to the choice property it names.
      *
-     * The variant's value, if any, was written by the first pass. An extension-only variant has no
-     * value there, so its primitive class is built here from null. Nothing is attached when the
+     * The variant's value, if any, was written by the first pass; without one, its primitive class
+     * is built here from null. Nothing is attached when the
      * variant is a builtin PHP type (which cannot hold an extension), or when the property already
      * holds a different variant, since one choice element carries exactly one type.
      *
@@ -666,7 +708,7 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
         ?string $format,
         array $context,
     ): void {
-        if (!self::carriesPrimitiveExtensions($extData)) {
+        if (!self::carriesPrimitiveElementData($extData)) {
             return;
         }
 
@@ -703,35 +745,56 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
             return;
         }
 
-        $this->writePrimitiveExtensions($current, $extData, $format, $context);
+        $this->writePrimitiveElementData($current, $extData, $format, $context);
     }
 
     /**
-     * Whether a JSON `_x` object carries an extension list for its primitive.
+     * Whether a JSON `_x` object carries element data for its primitive: an `id`, an extension
+     * list, or both. An object with only an `id` is still a whole element (#276).
      *
-     * @phpstan-assert-if-true array{extension: array<mixed>} $extData
+     * @phpstan-assert-if-true array<mixed> $extData
      */
-    private static function carriesPrimitiveExtensions(mixed $extData): bool
+    private static function carriesPrimitiveElementData(mixed $extData): bool
     {
-        return is_array($extData) && isset($extData['extension']) && is_array($extData['extension']);
+        if (!is_array($extData)) {
+            return false;
+        }
+
+        return (isset($extData['extension']) && is_array($extData['extension']))
+            || isset($extData['id']);
     }
 
     /**
-     * Copy a JSON `_x` object's extensions onto the primitive wrapper it describes.
+     * Copy a JSON `_x` object's `id` and extensions onto the primitive wrapper it describes.
      *
-     * @param array{extension: array<mixed>} $extData
-     * @param array<string, mixed>           $context
+     * @param array<mixed>         $extData
+     * @param array<string, mixed> $context
      */
-    private function writePrimitiveExtensions(object $primitive, array $extData, ?string $format, array $context): void
+    private function writePrimitiveElementData(object $primitive, array $extData, ?string $format, array $context): void
     {
-        // A class with no `extension` property is skipped by writeValue itself.
-        self::modelAccessor()->writeValue($primitive, 'extension', $this->denormalizeExtensionArray($extData['extension'], $format, $context));
+        // A class with no `id` or `extension` property is skipped by writeValue itself.
+        $accessor = self::modelAccessor();
+
+        if (isset($extData['id'])) {
+            // Read as an element's `id` is everywhere else: a number or boolean is cast to text, and
+            // an object or array is refused.
+            $ownerType = $this->findFHIRPrimitiveAttribute($primitive::class)->primitiveType ?? $primitive::class;
+            self::assertPrimitiveIsSimpleValue('id', $extData['id'], $ownerType);
+
+            if (is_scalar($extData['id'])) {
+                $accessor->writeValue($primitive, 'id', (string) $extData['id']);
+            }
+        }
+
+        if (isset($extData['extension']) && is_array($extData['extension'])) {
+            $accessor->writeValue($primitive, 'extension', $this->denormalizeExtensionArray($extData['extension'], $format, $context));
+        }
     }
 
     /**
-     * Read an XML boolean/integer/decimal element that carries an extension into its wrapper.
+     * Read an XML boolean/integer/decimal element that carries an extension or an `id` into its wrapper.
      *
-     * Such an element is a native scalar unless it carries one (#207), so the scalar
+     * Such an element is a native scalar unless it carries one (#207, #276), so the scalar
      * branches of the XML normalizers would drop them. Call this ahead of those branches.
      *
      * @param array{0: string, 1: string, 2: string}|null $choiceMapping [propertyName, phpType, fhirType] when
@@ -750,7 +813,9 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
         // Captured before the impure calls below, which PHPStan treats as resetting it to nullable.
         $denormalizer = $this->denormalizer;
 
-        if ($denormalizer === null || !is_array($value) || !isset($value['extension'])) {
+        if ($denormalizer === null || !is_array($value)
+                                   || (!isset($value['extension']) && !(isset($value['@id']) && is_string($value['@id'])))
+        ) {
             return null;
         }
 
@@ -772,9 +837,9 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
         }
 
         // The scalar branch this replaces recorded a malformed lexeme (`value="TRUE"`) for validation.
-        $this->recordMalformedScalar($object, $propertyName, $scalarType, $value, 'xml');
+        $wrapped = $this->wrapScalarLeniently($object, $propertyName, $wrapper, $value, 'xml', $context);
 
-        return [$propertyName, $denormalizer->denormalize($value, $wrapper, 'xml', $context)];
+        return $wrapped === null ? null : [$propertyName, $wrapped];
     }
 
     /**
@@ -1924,6 +1989,162 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
         }
 
         return null;
+    }
+
+    /**
+     * Normalize a repeating primitive (`given`, `origin`) for XML: one element per item.
+     *
+     * A wrapper item writes its `id`, value and extensions; a native scalar item, as a repeating
+     * boolean/integer/decimal holds, writes `value="…"`. An item left with nothing to write, such as an
+     * extension-only item when extensions are excluded, is dropped rather than written as an empty
+     * element.
+     *
+     * @param array<mixed>         $items
+     * @param array<string, mixed> $context
+     *
+     * @return list<mixed>|null
+     */
+    protected function normalizePrimitiveArrayForXml(array $items, array $context, bool $includeExtensions): ?array
+    {
+        $result = [];
+
+        foreach ($items as $item) {
+            if ($this->isPrimitiveWithExtensions($item)) {
+                $normalized = $this->normalizePrimitiveWithExtensions($item, 'xml', $context, $includeExtensions);
+            } elseif (is_scalar($item)) {
+                $normalized = $this->wrapScalarForXml($item);
+            } else {
+                continue;
+            }
+
+            if ($normalized !== null) {
+                $result[] = $normalized;
+            }
+        }
+
+        return $result === [] ? null : $result;
+    }
+
+    /**
+     * Read a repeating boolean/integer/decimal element from XML, such as
+     * `TestScript.metadata.capability.origin`.
+     *
+     * An item that carries an `id` or an extension becomes its primitive wrapper; any other item is
+     * stored as the native scalar its property declares (`int`, a numeric `string`, or `bool`).
+     *
+     * @param array<string, mixed> $context
+     *
+     * @return list<mixed>
+     */
+    protected function denormalizeScalarArrayFromXml(object $owner, string $propertyName, PropertyMetadata $meta, mixed $value, array $context): array
+    {
+        $items   = is_array($value) && array_is_list($value) ? $value : [$value];
+        $wrapper = $this->corePrimitiveClass($meta->fhirType);
+        $result  = [];
+
+        foreach ($items as $item) {
+            $carriesElementData = is_array($item)
+                && (isset($item['extension']) || (isset($item['@id']) && is_string($item['@id'])));
+
+            if ($carriesElementData && $wrapper !== null) {
+                $wrapped = $this->wrapScalarLeniently($owner, $propertyName, $wrapper, $item, 'xml', $context);
+                if ($wrapped !== null) {
+                    $result[] = $wrapped;
+                }
+
+                continue;
+            }
+
+            $raw = is_array($item) ? ($item['@value'] ?? null) : $item;
+            if (!is_scalar($raw)) {
+                continue;
+            }
+
+            $phpType = self::scalarPhpTypeOf($meta->fhirType);
+            $this->recordMalformedScalar($owner, $propertyName, $phpType, $item, 'xml');
+            $result[] = self::lenientXmlScalar($raw, $phpType);
+        }
+
+        return $result;
+    }
+
+    /**
+     * Build the wrapper for a boolean/integer/decimal element that carries an `id` or extensions.
+     *
+     * The value is read as the plain scalar is (#262, #270, #271): a malformed lexeme is recorded for
+     * validation and stored leniently, so one bad value never aborts the document. A boolean or
+     * integer is coerced; a decimal keeps its text.
+     *
+     * @param mixed                $raw     XML: the decoded element (`['@value' => …, '@id' => …]`);
+     *                                      JSON: the item's scalar value, whose `_x` data is applied after
+     * @param array<string, mixed> $context
+     */
+    protected function wrapScalarLeniently(object $owner, string $propertyName, string $wrapperClass, mixed $raw, string $format, array $context): ?object
+    {
+        // Captured before the impure calls below, which PHPStan treats as resetting it to nullable.
+        $denormalizer = $this->denormalizer;
+        if ($denormalizer === null) {
+            return null;
+        }
+
+        $phpType = self::scalarPhpTypeOf($this->findFHIRPrimitiveAttribute($wrapperClass)->primitiveType ?? '');
+        $this->recordMalformedScalar($owner, $propertyName, $phpType, $raw, $format);
+
+        // Everything but the value (`@id`, extensions) is read by the wrapper's own normalizer.
+        $elementData = is_array($raw) ? array_diff_key($raw, ['@value' => true]) : [];
+        $lexeme      = is_array($raw) ? ($raw['@value'] ?? null) : $raw;
+        $wrapper     = $denormalizer->denormalize($elementData === [] ? null : $elementData, $wrapperClass, $format, $context);
+
+        if (!is_object($wrapper)) {
+            return null;
+        }
+
+        if (is_scalar($lexeme)) {
+            $value = match (true) {
+                $format === 'json' && $phpType !== null                      => self::jsonChoiceScalar($lexeme, $phpType, $phpType === 'int' ? 'integer' : 'boolean'),
+                $format === 'json' && (is_float($lexeme) || is_int($lexeme)) => self::decimalToLexicalString($lexeme),
+                default                                                      => self::lenientXmlScalar($lexeme, $phpType),
+            };
+            self::modelAccessor()->writeValue($wrapper, 'value', $value);
+        }
+
+        return $wrapper;
+    }
+
+    /**
+     * The native PHP type a boolean or integer-family FHIR primitive is held as, or null for any other.
+     */
+    private static function scalarPhpTypeOf(string $fhirType): ?string
+    {
+        return match ($fhirType) {
+            'boolean'                               => 'bool',
+            'integer', 'positiveInt', 'unsignedInt' => 'int',
+            default                                 => null,
+        };
+    }
+
+    /**
+     * Read a boolean or integer lexeme as the plain XML scalar branch does: `true` only for `'true'`,
+     * and integer text cast, so `abc` reads as 0 (#270). Decimal text is kept as is.
+     */
+    private static function lenientXmlScalar(bool|int|float|string $lexeme, ?string $phpType): bool|int|string
+    {
+        return match ($phpType) {
+            'bool'  => $lexeme === true || $lexeme === 'true',
+            'int'   => (int) $lexeme,
+            default => is_bool($lexeme) ? ($lexeme ? 'true' : 'false') : (string) $lexeme,
+        };
+    }
+
+    /**
+     * The core wrapper class for a FHIR primitive type in this normalizer's FHIR version, or null
+     * when there is none.
+     */
+    protected function corePrimitiveClass(string $fhirType): ?string
+    {
+        $class = FhirVersion::from($this->fhirVersion)->primitiveFqcn($fhirType);
+
+        return class_exists($class) && $this->hasFHIRPrimitiveAttribute($class) ? $class : null;
     }
 
     /**

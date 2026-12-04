@@ -215,8 +215,9 @@ class FHIRResourceJsonNormalizer extends AbstractFHIRNormalizer
                             if (array_key_exists('value', $normalizedValue)) {
                                 $data[$jsonKey] = $normalizedValue['value'];
                             }
-                            if (isset($normalizedValue['extensions']) && $fhirContext->includeExtensions) {
-                                $data['_' . $jsonKey] = ['extension' => $normalizedValue['extensions']];
+                            $underscore = self::jsonUnderscoreEntry($normalizedValue, $fhirContext->includeExtensions);
+                            if ($underscore !== null) {
+                                $data['_' . $jsonKey] = $underscore;
                             }
                         }
                     } else {
@@ -235,11 +236,11 @@ class FHIRResourceJsonNormalizer extends AbstractFHIRNormalizer
             }
 
             if (is_array($value)) {
-                $normalizedArray = $this->normalizeArrayWithExtensions($value, $jsonKey, $fhirContext, $context);
+                $normalizedArray = $this->normalizeArrayWithExtensions($value, $jsonKey, $fhirContext, $context, $meta);
                 if ($normalizedArray !== null) {
                     $data[$jsonKey] = $normalizedArray['values'];
-                    if (isset($normalizedArray['extensions']) && $fhirContext->includeExtensions) {
-                        $data['_' . $jsonKey] = $normalizedArray['extensions'];
+                    if (isset($normalizedArray['underscore'])) {
+                        $data['_' . $jsonKey] = $normalizedArray['underscore'];
                     }
                 }
             } elseif ($this->isPrimitiveWithExtensions($value)) {
@@ -249,8 +250,9 @@ class FHIRResourceJsonNormalizer extends AbstractFHIRNormalizer
                     if (array_key_exists('value', $normalizedValue)) {
                         $data[$jsonKey] = $normalizedValue['value'];
                     }
-                    if (isset($normalizedValue['extensions']) && $fhirContext->includeExtensions) {
-                        $data['_' . $jsonKey] = ['extension' => $normalizedValue['extensions']];
+                    $underscore = self::jsonUnderscoreEntry($normalizedValue, $fhirContext->includeExtensions);
+                    if ($underscore !== null) {
+                        $data['_' . $jsonKey] = $underscore;
                     }
                 }
             } else {
