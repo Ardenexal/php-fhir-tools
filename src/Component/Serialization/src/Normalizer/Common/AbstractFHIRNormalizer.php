@@ -970,15 +970,17 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
      *
      * A choice property tells its scalar variants apart by PHP type alone: `bool` is `boolean`, `int`
      * is `integer`, and a `string` is `decimal`. So a `valueBoolean` must be held as a `bool`, or it
-     * stops being a boolean. Kept as decoded, `"valueBoolean": "abc"` read as the decimal variant:
-     * validation reported it as a malformed decimal as well as a malformed boolean (#231), and it was
-     * written back out as `valueDecimal`. `"valueBoolean": 1` was written back as `valueInteger`.
+     * stops being a boolean. Held as decoded, `"valueBoolean": "abc"` would read as the decimal
+     * variant: validation would report it as a malformed decimal as well as a malformed boolean
+     * (#231), and it would be written back out as `valueDecimal`, as `1` would be as `valueInteger`.
      *
      * A non-boolean value is converted the way the XML reader converts one, after
      * {@see recordMalformedScalar()} has kept the original text for validation to report.
      *
-     * An `integer` value is left as decoded. `recordMalformedScalar()` records nothing for a JSON
-     * integer, so converting `"abc"` to `0` would hide the error instead of moving it.
+     * An `integer` value is left as decoded, which leaves the same problem open for that variant:
+     * `"valueInteger": "abc"` is still reported as a malformed decimal, and `"5"` or `true` is re-typed
+     * without any finding. Converting is not the fix there, because `recordMalformedScalar()` records
+     * nothing for a JSON integer, so turning `"abc"` into `0` would drop the only finding it gets.
      *
      * @param string $phpType  the variant's PHP type
      * @param string $fhirType the variant's FHIR type

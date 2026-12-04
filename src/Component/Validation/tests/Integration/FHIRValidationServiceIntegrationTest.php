@@ -134,35 +134,32 @@ final class FHIRValidationServiceIntegrationTest extends TestCase
     }
 
     /**
-     * A `valueBoolean` that is not a boolean is reported once, as a boolean, from either format. The
-     * JSON reader used to keep `"abc"` as a PHP string, which is how the `decimal` variant is stored,
-     * so it was reported a second time as a malformed decimal (#231).
+     * A `valueBoolean` that is not a boolean is reported once, as a boolean, from either format, and
+     * not a second time as a malformed decimal (#231).
      *
-     * @return iterable<string, array{string, string}>
+     * @return iterable<string, array{string}>
      */
-    public static function malformedChoiceScalarProvider(): iterable
+    public static function malformedValueBooleans(): iterable
     {
         yield 'JSON valueBoolean' => [
             '{"resourceType":"Parameters","parameter":[{"name":"patient-sms","valueBoolean":"abc"}]}',
-            "Boolean values must be 'true' or 'false'",
         ];
 
         yield 'XML valueBoolean' => [
             '<Parameters xmlns="http://hl7.org/fhir"><parameter><name value="patient-sms"/>'
                 . '<valueBoolean value="abc"/></parameter></Parameters>',
-            "Boolean values must be 'true' or 'false'",
         ];
     }
 
-    #[DataProvider('malformedChoiceScalarProvider')]
-    public function testMalformedChoiceScalarIsReportedOnlyAsItsOwnType(string $payload, string $expected): void
+    #[DataProvider('malformedValueBooleans')]
+    public function testMalformedValueBooleanIsReportedOnlyAsABoolean(string $payload): void
     {
         $resource = FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize($payload);
         $report   = OracleValidationServiceFactory::create(FhirVersion::R4)->validate($resource);
 
         $findings = array_map(static fn ($v): string => $v->path . ' — ' . $v->message, $report->errors());
 
-        self::assertSame(['parameter[0].value — ' . $expected], $findings);
+        self::assertSame(["parameter[0].value — Boolean values must be 'true' or 'false'"], $findings);
     }
 
     public function testBuiltInCountViolationLandsInErrorBucket(): void

@@ -143,8 +143,9 @@ final class MalformedScalarRecordingTest extends TestCase
 
     /**
      * A choice tells its scalar variants apart by PHP type, so a JSON `valueBoolean` that is not a
-     * boolean is still stored as a `bool`, as the XML reader stores one. Kept as decoded, `"abc"` read
-     * as the decimal variant and `1` as the integer variant, in validation and when written back (#231).
+     * boolean is still stored as a `bool`, as the XML reader stores one, and is written back as a
+     * `valueBoolean`. Held as decoded, `"abc"` would read as the decimal variant and `1` as the
+     * integer variant (#231).
      *
      * @return iterable<string, array{string, string, bool}>
      */
@@ -173,6 +174,21 @@ final class MalformedScalarRecordingTest extends TestCase
             '{"resourceType":"Parameters","parameter":[{"name":"b","valueBoolean":' . ($stored ? 'true' : 'false') . '}]}',
             $service->serializeToJson($parameters),
         );
+    }
+
+    /**
+     * The same holds for a choice directly on a resource and on a data type. Each is read by its own
+     * normalizer, not the backbone-element one that `Parameters.parameter` goes through.
+     */
+    public function testMalformedJsonBooleanOnAResourceOrDataTypeChoiceIsABoolean(): void
+    {
+        $patient = FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize(
+            '{"resourceType":"Patient","deceasedBoolean":"abc","extension":[{"url":"http://example.org/x","valueBoolean":1}]}',
+        );
+
+        self::assertIsObject($patient);
+        self::assertFalse($patient->deceased);
+        self::assertTrue($patient->extension[0]->value);
     }
 
     private function xmlParameter(string $valueElement): object
