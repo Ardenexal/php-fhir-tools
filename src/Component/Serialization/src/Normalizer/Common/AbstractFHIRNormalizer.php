@@ -1047,6 +1047,31 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
         return $value;
     }
 
+    /**
+     * The value a JSON element that is not a choice is stored as, when its property holds a native scalar.
+     *
+     * An `integer` element such as `Questionnaire.item.maxLength` is a `IntegerPrimitive|int|null`
+     * property that reads a plain value straight into its `int` slot. Held as decoded, `"abc"` failed
+     * with a PHP type error, and `"5"`, `true` and `1.5` were coerced by the assignment with no
+     * finding (#270). So a value for an `int` property is recorded and converted as a `valueInteger`
+     * choice is (#262).
+     *
+     * @param object      $object       the model object being read into, and the record's key
+     * @param string      $propertyName the model property the value is written to
+     * @param string|null $phpType      the property's PHP type; anything but `int` is returned as decoded
+     * @param mixed       $value        the decoded value
+     */
+    protected function jsonScalarProperty(object $object, string $propertyName, ?string $phpType, mixed $value): mixed
+    {
+        if ($phpType !== 'int') {
+            return $value;
+        }
+
+        $this->recordMalformedScalar($object, $propertyName, $phpType, $value, 'json');
+
+        return self::jsonChoiceScalar($value, $phpType, 'integer');
+    }
+
     // -------------------------------------------------------------------------
     // Primitive value validation (used by FHIRPrimitiveType{Json,Xml}Normalizer)
     // -------------------------------------------------------------------------
@@ -1590,7 +1615,9 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
             return $value === 'true';
         }
 
-        if ($propertyType === 'int' && is_string($value) && is_numeric($value)) {
+        // Not only numeric text: `value="abc"` on an `int` property failed with a PHP type error. The
+        // caller has recorded malformed text for validation already, so it is cast as a choice is (#270).
+        if ($propertyType === 'int' && is_string($value)) {
             return (int) $value;
         }
 
