@@ -179,7 +179,7 @@ class FHIRComplexTypeJsonNormalizer extends AbstractFHIRNormalizer
 
                 if ($hasProperty) {
                     $meta = $metaMap[$elementName] ?? null;
-                    self::assertJsonPrimitivePropertyShape($meta, $elementName, $value, $resolvedType);
+                    self::assertJsonPropertyShape($meta, $elementName, $value, $resolvedType);
 
                     if ($this->denormalizer !== null) {
                         if ($meta !== null && $meta->propertyKind === 'primitive') {

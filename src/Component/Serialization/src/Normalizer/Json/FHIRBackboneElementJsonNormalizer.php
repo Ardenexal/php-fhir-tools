@@ -109,7 +109,7 @@ class FHIRBackboneElementJsonNormalizer extends AbstractFHIRNormalizer
                 }
 
                 if ($hasProperty) {
-                    self::assertJsonPrimitivePropertyShape($metaMap[$elementName] ?? null, $elementName, $value, $type);
+                    self::assertJsonPropertyShape($metaMap[$elementName] ?? null, $elementName, $value, $type);
 
                     if ($elementName === 'extension' || $elementName === 'modifierExtension') {
                         $denormalizedValue = is_array($value)
