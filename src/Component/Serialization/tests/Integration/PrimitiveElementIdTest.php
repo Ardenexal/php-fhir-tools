@@ -20,7 +20,7 @@ use PHPUnit\Framework\TestCase;
  * read and a write. An `_x` object with only an `id` is a whole element on its own (#276).
  */
 #[CoversClass(FHIRSerializationService::class)]
-final class PrimitiveElementIdJsonTest extends TestCase
+final class PrimitiveElementIdTest extends TestCase
 {
     private const string EXTENSION = '[{"url":"http://example.org/x","valueString":"v"}]';
 
@@ -127,6 +127,42 @@ final class PrimitiveElementIdJsonTest extends TestCase
         $written = $this->service->serializeToJson($this->service->deserialize($json, PatientResource::class));
 
         self::assertSame(json_decode($json, true), json_decode($written, true));
+    }
+
+    /**
+     * Stripping extensions keeps the `id` of a primitive that has a value, but drops a primitive
+     * left with only an `id`, which would break ele-1.
+     */
+    public function testWithoutExtensionsIdIsKeptOnlyBesideAValue(): void
+    {
+        $patient = $this->read(
+            '"birthDate":"2000-01-01","_birthDate":{"id":"b1","extension":' . self::EXTENSION . '},'
+            . '"_deceasedDateTime":{"id":"d1","extension":' . self::EXTENSION . '},'
+            . '"name":[{"given":["a",null],"_given":[{"id":"g1"},{"id":"g2","extension":' . self::EXTENSION . '}]}]',
+        );
+
+        $written = json_decode($this->service->serializeToJson($patient, ['fhir_include_extensions' => false]), true);
+
+        self::assertSame([
+            'resourceType' => 'Patient',
+            'name'         => [['given' => ['a'], '_given' => [['id' => 'g1']]]],
+            'birthDate'    => '2000-01-01',
+            '_birthDate'   => ['id' => 'b1'],
+        ], $written);
+    }
+
+    /**
+     * The XML writer carries the id as an attribute, so an id-only item is never written as an
+     * empty `<given/>`. Reading the attribute back from XML is not supported yet.
+     */
+    public function testXmlWriterCarriesIdAsAttribute(): void
+    {
+        $patient = $this->read('"name":[{"given":["a",null],"_given":[null,{"id":"g2"}]}],"birthDate":"2000-01-01","_birthDate":{"id":"b1"}');
+
+        $xml = $this->service->serializeToXml($patient);
+
+        self::assertStringContainsString('<name><given value="a"/><given id="g2"/></name>', $xml);
+        self::assertStringContainsString('<birthDate id="b1" value="2000-01-01"/>', $xml);
     }
 
     private function read(string $members): PatientResource

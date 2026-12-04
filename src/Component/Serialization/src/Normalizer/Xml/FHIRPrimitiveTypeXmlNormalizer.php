@@ -117,6 +117,11 @@ class FHIRPrimitiveTypeXmlNormalizer extends AbstractFHIRNormalizer
             $value = $value ? 'true' : 'false';
         }
 
+        $id = $accessor->readInitializedValue($object, 'id');
+        if (is_string($id)) {
+            $result['@id'] = $id;
+        }
+
         if ($value !== null) {
             $result['@value'] = $value;
         }

@@ -216,6 +216,7 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
 
         $result = [];
         $raw    = self::modelAccessor()->readInitializedValue($value, 'value');
+        $id     = self::modelAccessor()->readInitializedValue($value, 'id');
 
         // Each conversion below tests its own input, so running them on a null read is a no-op and
         // the guarded read needs no initialisation branch of its own.
@@ -234,16 +235,15 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
             }
         }
 
+        // An id-only element is kept, but not when stripping its extensions leaves it with no value:
+        // an `id` alone would break ele-1 ("must have a @value or children").
+        if (is_string($id) && ($raw !== null || $includeExtensions)) {
+            $result[($format === 'xml') ? '@id' : 'id'] = $id;
+        }
+
         if ($raw !== null) {
             $valueKey          = ($format === 'xml') ? '@value' : 'value';
             $result[$valueKey] = $raw;
-        }
-
-        // JSON only: the XML reader does not read a primitive's `id` attribute back yet, so writing it
-        // there would add an element (an id-only one) that the reader cannot load.
-        $id = self::modelAccessor()->readInitializedValue($value, 'id');
-        if (is_string($id) && $format !== 'xml') {
-            $result['id'] = $id;
         }
 
         if ($includeExtensions) {
@@ -268,8 +268,8 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
     /**
      * Build the JSON `_x` object for a primitive from its normalizePrimitiveWithExtensions() result.
      *
-     * The object carries the primitive's `id` and its extensions; extensions are left out when
-     * `$includeExtensions` is false, but the `id` is not an extension and is always kept.
+     * The object carries the primitive's `id` and its extensions. Extensions are left out when
+     * `$includeExtensions` is false; the `id` is not an extension, so it stays whenever the result has one.
      *
      * @param array<string, mixed> $normalized
      *
@@ -561,7 +561,7 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
     }
 
     /**
-     * Second-pass: attach underscore-prefixed extension data to already-denormalized primitive properties.
+     * Second-pass: attach each JSON `_x` object's `id` and extensions to the primitive property it names.
      *
      * @param array<string, mixed>            $data
      * @param array<string, PropertyMetadata> $metaMap
@@ -674,10 +674,10 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
     }
 
     /**
-     * Attach a JSON `_<choiceKey>` extension (e.g. `_valueString`) to the choice property it names.
+     * Attach a JSON `_<choiceKey>` object's `id` and extensions (e.g. `_valueString`) to the choice property it names.
      *
-     * The variant's value, if any, was written by the first pass. An extension-only variant has no
-     * value there, so its primitive class is built here from null. Nothing is attached when the
+     * The variant's value, if any, was written by the first pass; without one, its primitive class
+     * is built here from null. Nothing is attached when the
      * variant is a builtin PHP type (which cannot hold an extension), or when the property already
      * holds a different variant, since one choice element carries exactly one type.
      *
