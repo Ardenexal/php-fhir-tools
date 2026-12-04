@@ -1343,8 +1343,8 @@ final class FHIRQuestionnaireValidator implements FHIRQuestionnaireValidatorInte
      * numerics and Quantity magnitudes, strings for date/time/string primitives (ISO formats
      * order lexicographically). Booleans, Codings, and References have no ordering.
      *
-     * Integer and decimal wrappers (IntegerPrimitive, DecimalPrimitive) are read as their value
-     * first, so a bound or answer compares the same whether it is a wrapper or a scalar (#258).
+     * Boolean, integer and decimal wrappers (BooleanPrimitive, IntegerPrimitive, DecimalPrimitive)
+     * are read as their value first, so a bound or answer held as a wrapper compares like its scalar.
      */
     private function comparableValue(mixed $value): float|string|null
     {

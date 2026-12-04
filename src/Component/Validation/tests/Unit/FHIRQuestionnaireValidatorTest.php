@@ -21,6 +21,7 @@ use Ardenexal\FHIRTools\Component\Models\R4\Primitive\DateTimePrimitive;
 use Ardenexal\FHIRTools\Component\Models\R4\Primitive\DecimalPrimitive;
 use Ardenexal\FHIRTools\Component\Models\R4\Primitive\IntegerPrimitive;
 use Ardenexal\FHIRTools\Component\Models\R4\Primitive\StringPrimitive;
+use Ardenexal\FHIRTools\Component\Models\R4\Primitive\UnsignedIntPrimitive;
 use Ardenexal\FHIRTools\Component\Models\Primitive\FHIRDateTime;
 use Ardenexal\FHIRTools\Component\Models\R4\Resource\Questionnaire\QuestionnaireItem;
 use Ardenexal\FHIRTools\Component\Models\R4\Resource\Questionnaire\QuestionnaireItemEnableWhen;
@@ -1144,6 +1145,28 @@ final class FHIRQuestionnaireValidatorTest extends TestCase
         self::assertCount(0, $inRange->errors());
         self::assertCount(1, $outOfRange->errors());
         self::assertStringContainsString('greater than the allowed maximum', $outOfRange->errors()[0]->message);
+    }
+
+    /**
+     * The maxSize extension is read through the same comparison as minValue/maxValue, so a
+     * DecimalPrimitive limit is enforced too (#258).
+     */
+    public function testPrimitiveObjectMaxSizeIsEnforced(): void
+    {
+        $questionnaire = new QuestionnaireResource(item: [new QuestionnaireItem(
+            linkId: 'q1',
+            type: new QuestionnaireItemTypeType('attachment'),
+            extension: [new Extension(url: 'http://hl7.org/fhir/StructureDefinition/maxSize', value: new DecimalPrimitive(value: '10'))],
+        )]);
+        $response = self::response('completed', new QuestionnaireResponseItem(
+            linkId: 'q1',
+            answer: [new QuestionnaireResponseItemAnswer(value: new Attachment(size: new UnsignedIntPrimitive(value: 20)))],
+        ));
+
+        $report = $this->validator->validate($questionnaire, $response);
+
+        self::assertCount(1, $report->errors());
+        self::assertStringContainsString('exceeds the maximum of 10 bytes', $report->errors()[0]->message);
     }
 
     /**
