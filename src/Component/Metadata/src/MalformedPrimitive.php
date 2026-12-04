@@ -20,6 +20,9 @@ final readonly class MalformedPrimitive
     /** An `integer` (or `positiveInt`/`unsignedInt`) whose text is not a 32-bit integer. */
     public const KIND_INTEGER = 'integer';
 
+    /** A JSON `integer` written as a string or boolean, e.g. `"5"`. */
+    public const KIND_NOT_JSON_NUMBER = 'not-json-number';
+
     /** An element present with neither a value nor any extension, e.g. `<valueInteger/>`. */
     public const KIND_NO_VALUE = 'no-value';
 
@@ -28,7 +31,9 @@ final readonly class MalformedPrimitive
      * @param string      $kind         one of the self::KIND_* constants
      * @param string|null $lexeme       the text as written; null for self::KIND_NO_VALUE. A JSON
      *                                  value is re-encoded as JSON, so `1` stays `1` and the string
-     *                                  `"true"` keeps its quotes
+     *                                  `"true"` keeps its quotes, except for self::KIND_INTEGER, which
+     *                                  holds a JSON string without its quotes: that text goes into the
+     *                                  message as `The value 'abc' is not a valid integer`
      */
     public function __construct(
         public string $propertyName,

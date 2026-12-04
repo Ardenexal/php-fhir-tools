@@ -191,6 +191,81 @@ final class MalformedScalarRecordingTest extends TestCase
         self::assertTrue($patient->extension[0]->value);
     }
 
+    /**
+     * A JSON `valueInteger` that is not a JSON integer is recorded and stored as an `int`, as the XML
+     * reader stores one, so it stays the integer variant and is written back as `valueInteger`. Held
+     * as decoded, `"abc"` and `"5"` read as the decimal variant and `true` as the boolean one (#262).
+     *
+     * A string or boolean is recorded as not a JSON number, as the reference validator reports it, and
+     * its text is recorded as well when it is not an integer either. A JSON number only has its text
+     * judged, by the rule XML text gets.
+     *
+     * @return iterable<string, array{string, list<MalformedPrimitive>, int}>
+     */
+    public static function malformedJsonIntegers(): iterable
+    {
+        $notANumber = static fn (string $json): MalformedPrimitive => new MalformedPrimitive('value', MalformedPrimitive::KIND_NOT_JSON_NUMBER, $json);
+
+        yield 'string'         => ['"abc"', [$notANumber('"abc"'), new MalformedPrimitive('value', MalformedPrimitive::KIND_INTEGER, 'abc')], 0];
+        yield 'numeric string' => ['"5"', [$notANumber('"5"')], 5];
+        yield 'boolean'        => ['true', [$notANumber('true'), new MalformedPrimitive('value', MalformedPrimitive::KIND_INTEGER, 'true')], 1];
+        yield 'fraction'       => ['1.5', [new MalformedPrimitive('value', MalformedPrimitive::KIND_INTEGER, '1.5')], 1];
+        yield 'zero fraction'  => ['1.0', [new MalformedPrimitive('value', MalformedPrimitive::KIND_INTEGER, '1.0')], 1];
+        yield 'exponent'       => ['1e2', [new MalformedPrimitive('value', MalformedPrimitive::KIND_INTEGER, '100.0')], 100];
+        yield 'beyond 32 bits' => ['2147483648', [new MalformedPrimitive('value', MalformedPrimitive::KIND_INTEGER, '2147483648')], 2147483648];
+        // `(int)` would wrap these around; they saturate as the XML reader's do
+        yield 'beyond 64 bits'          => ['1e20', [new MalformedPrimitive('value', MalformedPrimitive::KIND_INTEGER, '1.0e+20')], PHP_INT_MAX];
+        yield 'beyond 64 bits negative' => ['-1e19', [new MalformedPrimitive('value', MalformedPrimitive::KIND_INTEGER, '-1.0e+19')], PHP_INT_MIN];
+    }
+
+    /**
+     * @param list<MalformedPrimitive> $recorded
+     */
+    #[DataProvider('malformedJsonIntegers')]
+    public function testMalformedJsonIntegerIsRecordedAndStaysTheIntegerVariant(string $json, array $recorded, int $stored): void
+    {
+        $service    = FHIRSerializationService::createDefault(FhirVersion::R4);
+        $parameters = $service->deserialize(
+            '{"resourceType":"Parameters","parameter":[{"name":"i","valueInteger":' . $json . '}]}',
+        );
+
+        self::assertIsObject($parameters);
+        self::assertEquals($recorded, MalformedPrimitiveRecorder::forObject($parameters->parameter[0]));
+        self::assertSame($stored, $parameters->parameter[0]->value);
+        self::assertSame(
+            '{"resourceType":"Parameters","parameter":[{"name":"i","valueInteger":' . $stored . '}]}',
+            $service->serializeToJson($parameters),
+        );
+    }
+
+    public function testWellFormedJsonIntegersAreNotRecorded(): void
+    {
+        $parameters = FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize(
+            '{"resourceType":"Parameters","parameter":[{"name":"a","valueInteger":0},{"name":"b","valueInteger":-2147483648},'
+                . '{"name":"c","valueInteger":2147483647}]}',
+        );
+
+        self::assertIsObject($parameters);
+        foreach ($parameters->parameter as $parameter) {
+            self::assertSame([], MalformedPrimitiveRecorder::forObject($parameter));
+        }
+    }
+
+    /**
+     * A choice directly on a resource and on a data type is read by its own normalizer, not the
+     * backbone-element one that `Parameters.parameter` goes through.
+     */
+    public function testMalformedJsonIntegerOnAResourceOrDataTypeChoiceIsAnInteger(): void
+    {
+        $patient = FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize(
+            '{"resourceType":"Patient","multipleBirthInteger":"2","extension":[{"url":"http://example.org/x","valueInteger":"abc"}]}',
+        );
+
+        self::assertIsObject($patient);
+        self::assertSame(2, $patient->multipleBirth);
+        self::assertSame(0, $patient->extension[0]->value);
+    }
+
     private function xmlParameter(string $valueElement): object
     {
         $parameters = FHIRSerializationService::createDefault(FhirVersion::R5)->deserialize(

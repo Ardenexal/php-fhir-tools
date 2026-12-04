@@ -530,9 +530,10 @@ final class PrimitiveFormatChecker
     /**
      * Report the `boolean` and `integer` text the reader recorded against this node.
      *
-     * Each message is the reference validator's wording, from `R5.primitive-bad` and
-     * `R4.Observation-ex-pain.xml`. The finding is located on the property the value was written to,
-     * so a choice element reads `parameter[0].value`, not `parameter[0].valueBoolean`.
+     * Each message is the reference validator's wording, from `R5.primitive-bad`,
+     * `R4.Observation-ex-pain.xml` and `R4.cs-order-prop-r4`. The finding is located on the property
+     * the value was written to, so a choice element reads `parameter[0].value`, not
+     * `parameter[0].valueBoolean`.
      *
      * @return list<FHIRValidationViolation>
      */
@@ -554,9 +555,10 @@ final class PrimitiveFormatChecker
             }
 
             $violations[] = $this->violation($propertyPath, match ($malformed->kind) {
-                MalformedPrimitive::KIND_BOOLEAN => "Boolean values must be 'true' or 'false'",
-                MalformedPrimitive::KIND_INTEGER => sprintf("The value '%s' is not a valid integer", $malformed->lexeme),
-                default                          => 'Primitive types must have a value or must have child extensions',
+                MalformedPrimitive::KIND_BOOLEAN         => "Boolean values must be 'true' or 'false'",
+                MalformedPrimitive::KIND_INTEGER         => sprintf("The value '%s' is not a valid integer", $malformed->lexeme),
+                MalformedPrimitive::KIND_NOT_JSON_NUMBER => 'Error parsing JSON: the primitive value must be a number',
+                default                                  => 'Primitive types must have a value or must have child extensions',
             });
         }
 

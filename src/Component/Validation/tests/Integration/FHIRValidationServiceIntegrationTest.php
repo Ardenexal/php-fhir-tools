@@ -162,6 +162,40 @@ final class FHIRValidationServiceIntegrationTest extends TestCase
         self::assertSame(["parameter[0].value — Boolean values must be 'true' or 'false'"], $findings);
     }
 
+    /**
+     * A JSON `valueInteger` that is not a JSON integer is reported as the reference validator reports
+     * it, and never as a malformed decimal: a string or boolean is not a JSON number, and text that is
+     * not an integer is reported as such (#262).
+     *
+     * @return iterable<string, array{string, list<string>}>
+     */
+    public static function malformedJsonValueIntegers(): iterable
+    {
+        $notANumber = 'parameter[0].value — Error parsing JSON: the primitive value must be a number';
+
+        yield 'string'         => ['"abc"', [$notANumber, "parameter[0].value — The value 'abc' is not a valid integer"]];
+        yield 'numeric string' => ['"5"', [$notANumber]];
+        yield 'boolean'        => ['true', [$notANumber, "parameter[0].value — The value 'true' is not a valid integer"]];
+        yield 'fraction'       => ['1.5', ["parameter[0].value — The value '1.5' is not a valid integer"]];
+        yield 'zero fraction'  => ['1.0', ["parameter[0].value — The value '1.0' is not a valid integer"]];
+    }
+
+    /**
+     * @param list<string> $expected
+     */
+    #[DataProvider('malformedJsonValueIntegers')]
+    public function testMalformedJsonValueIntegerIsReportedAsAnInteger(string $json, array $expected): void
+    {
+        $resource = FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize(
+            '{"resourceType":"Parameters","parameter":[{"name":"count","valueInteger":' . $json . '}]}',
+        );
+        $report = OracleValidationServiceFactory::create(FhirVersion::R4)->validate($resource);
+
+        $findings = array_map(static fn ($v): string => $v->path . ' — ' . $v->message, $report->errors());
+
+        self::assertSame($expected, $findings);
+    }
+
     public function testBuiltInCountViolationLandsInErrorBucket(): void
     {
         $fixture = new CountConstraintFixture(identifier: []);
