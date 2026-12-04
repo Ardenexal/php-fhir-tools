@@ -154,6 +154,15 @@ final class JsonBareValueInRepeatingElementTest extends TestCase
             '{"resourceType":"Patient","name":[{"extension":null}]}',
             'The property extension must be a JSON Array, not a Null (at HumanName)',
         ];
+        yield 'backbone element modifierExtension' => [
+            '{"resourceType":"Patient","contact":[{"modifierExtension":null}]}',
+            'The property modifierExtension must be a JSON Array, not a Null (at Patient.contact)',
+        ];
+        // A typed extension class reads its own `extension` through the same guard.
+        yield 'typed extension extension' => [
+            '{"resourceType":"Patient","extension":[{"url":"http://hl7.org/fhir/StructureDefinition/patient-mothersMaidenName","extension":null}]}',
+            'The property extension must be a JSON Array, not a Null (at Extension)',
+        ];
         // The `_given` sibling does not make a whole-element null legal.
         yield 'null beside its extension array' => [
             '{"resourceType":"Patient","name":[{"given":null,"_given":[{"id":"a"}]}]}',
@@ -168,6 +177,17 @@ final class JsonBareValueInRepeatingElementTest extends TestCase
         $this->expectExceptionMessage($message);
 
         FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize($json);
+    }
+
+    /**
+     * The guard does not depend on the FHIR version.
+     */
+    public function testANullForARepeatingElementIsRefusedInR5(): void
+    {
+        $this->expectException(FHIRConformanceViolationException::class);
+        $this->expectExceptionMessage('The property identifier must be a JSON Array, not a Null (at Patient)');
+
+        FHIRSerializationService::createDefault(FhirVersion::R5)->deserialize('{"resourceType":"Patient","identifier":null}');
     }
 
     /**

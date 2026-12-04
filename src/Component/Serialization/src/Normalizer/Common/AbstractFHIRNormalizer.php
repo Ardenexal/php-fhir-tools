@@ -1408,10 +1408,10 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
      * reported only as an opaque "Format error (json)". A bare value reaches the model's `array`
      * property and fails with "Cannot assign string to property … of type array" (#263).
      *
-     * A `null` for the whole element is refused too ("must be a JSON Array, not a Null"), as the
-     * reference validator does; unguarded it failed with "Cannot assign null to property … of type
-     * array" (#268). A `null` *item* inside the array is a different case and stays legal: it lines
-     * a repeating primitive up with its `_name` extension array.
+     * A `null` for the whole element is refused the same way ("must be a JSON Array, not a Null"),
+     * as the reference validator does; unguarded, it reaches the same `array` property and fails with
+     * "Cannot assign null to property … of type array" (#268). A `null` *item* inside the array is a
+     * different case and stays legal: it lines a repeating primitive up with its `_name` array.
      *
      * @throws FHIRSerializationException when $value is an object, a bare value or null rather than a list
      */
