@@ -176,6 +176,12 @@ final class FHIRStructureKindProvider implements FHIRStructureKindProviderInterf
                 }
             }
 
+            // A typed extension declares `#[FHIRExtensionDefinition]` and no structural attribute.
+            // Every extension definition constrains the `Extension` type, so that is its FHIR name.
+            if ($found === null && $this->isExtensionDefinition($class)) {
+                $found = 'Extension';
+            }
+
             $this->typeNameCache[$class] = $found ?? false;
         }
 

@@ -46,6 +46,9 @@ final class FHIRStructureKindProviderTest extends TestCase
 
     private const string BACKBONE = 'Ardenexal\FHIRTools\Component\Models\R4\Resource\Substance\SubstanceIngredient';
 
+    /** A typed IG extension: it declares `#[FHIRExtensionDefinition]` and no structural attribute. */
+    private const string EXTENSION_DEFINITION = 'Ardenexal\FHIRTools\Component\Models\R4\Extension\PatMothersMaidenNameExtension';
+
     /**
      * A class marked as a resource reports the same kind either way.
      */
@@ -167,6 +170,22 @@ final class FHIRStructureKindProviderTest extends TestCase
 
         self::assertNull($provider->declaredKindOf(self::PROFILE));
         self::assertSame(self::PROFILED_BASE_TYPE, $provider->declaredFhirTypeName(self::PROFILE));
+    }
+
+    /**
+     * A typed extension answers `Extension`, the FHIR type every extension definition constrains.
+     *
+     * Like a profile, the generated class has no structural attribute of its own, so without this
+     * the caller falls back to the PHP short name and a conformance message says
+     * `PatMothersMaidenNameExtension` where the reference validator says `Extension`.
+     */
+    public function testAnExtensionDefinitionAnswersAsExtension(): void
+    {
+        $provider = new FHIRStructureKindProvider();
+
+        self::assertTrue($provider->isExtensionDefinition(self::EXTENSION_DEFINITION));
+        self::assertNull($provider->declaredKindOf(self::EXTENSION_DEFINITION));
+        self::assertSame('Extension', $provider->declaredFhirTypeName(self::EXTENSION_DEFINITION));
     }
 
     /**

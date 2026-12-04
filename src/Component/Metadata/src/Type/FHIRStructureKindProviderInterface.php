@@ -82,6 +82,9 @@ interface FHIRStructureKindProviderInterface
      * `ActualGroupProfile` sends the reader looking for a spec type that does not exist, where `Group`
      * is the type they can actually look up.
      *
+     * A typed extension class, marked `#[FHIRExtensionDefinition]`, answers `Extension` for the same
+     * reason: `PatMothersMaidenNameExtension` is not a spec type.
+     *
      * Read from the class's own attributes only. A subclass that declares no structural attribute of
      * its own answers null, and the caller falls back to the class name.
      *
