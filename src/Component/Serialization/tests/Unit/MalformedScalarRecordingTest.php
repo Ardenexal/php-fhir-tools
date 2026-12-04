@@ -320,6 +320,21 @@ final class MalformedScalarRecordingTest extends TestCase
         }
     }
 
+    /** A resource's own choice is read by the resource normalizer, not the backbone-element one. */
+    public function testMalformedJsonPositiveIntOnAResourceChoiceIsRecorded(): void
+    {
+        $evaluation = FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize(
+            '{"resourceType":"ImmunizationEvaluation","status":"completed","doseNumberPositiveInt":"2"}',
+        );
+
+        self::assertIsObject($evaluation);
+        self::assertSame(2, $evaluation->doseNumber->value);
+        self::assertEquals(
+            [new MalformedPrimitive('doseNumber', MalformedPrimitive::KIND_NOT_JSON_NUMBER, '"2"')],
+            MalformedPrimitiveRecorder::forObject($evaluation),
+        );
+    }
+
     /** A data type's choice is read by the complex-type normalizer, not the backbone-element one. */
     public function testMalformedJsonUnsignedIntOnADataTypeChoiceIsRecorded(): void
     {
