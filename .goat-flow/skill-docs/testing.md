@@ -34,7 +34,7 @@ Prefer the `phpunit-run` MCP tool (from AI Mate) over CLI when available — it 
 
 ### FHIRPath Specification Tests
 
-The `fhirpath-spec` suite validates against official FHIRPath 2.0 test cases. It is excluded
+The `fhirpath-spec` suite validates against the official R4 and R5 FHIRPath test cases. It is excluded
 from the main integration suite to allow focused development.
 
 - Run with: `composer test-ai-fhirpath-spec`

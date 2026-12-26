@@ -6,9 +6,13 @@ namespace Ardenexal\FHIRTools\Component\FHIRPath\Tests\Integration;
 
 use Ardenexal\FHIRTools\Component\FHIRPath\Exception\FHIRPathException;
 use Ardenexal\FHIRTools\Component\FHIRPath\Service\FHIRPathService;
+use Ardenexal\FHIRTools\Component\Serialization\Exception\FHIRSerializationException;
 use Ardenexal\FHIRTools\Component\Serialization\FHIRSerializationService;
+use Ardenexal\FHIRTools\Component\Serialization\FhirVersion;
+use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\SkippedTest;
 use PHPUnit\Framework\TestCase;
 use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\FHIRPathEvaluator;
 use Ardenexal\FHIRTools\Component\FHIRPath\Type\FHIRPathDecimal;
@@ -16,9 +20,10 @@ use Ardenexal\FHIRTools\Component\FHIRPath\Type\FHIRPathDecimal;
 /**
  * Official FHIR FHIRPath specification conformance test.
  *
- * Test cases are driven entirely from the official fhir/fhir-test-cases XML file
- * (vendor/fhir/fhir-test-cases/r4/fhirpath/tests-fhir-r4.xml), so this suite
- * stays in sync with the FHIR specification automatically.
+ * Test cases are driven entirely from the official fhir/fhir-test-cases XML files for R4 and R5
+ * (vendor/fhir/fhir-test-cases/r4/fhirpath/tests-fhir-r4.xml and its R5 counterpart), so this
+ * suite stays in sync with the FHIR specification automatically. The R5 file repeats most of the
+ * R4 cases on R5 resources and adds cases for later FHIRPath functions.
  *
  * Resources are deserialized via FHIRSerializationService::createDefault() to
  * typed model objects, then evaluated through the full FHIRPath stack. This
@@ -28,41 +33,108 @@ use Ardenexal\FHIRTools\Component\FHIRPath\Type\FHIRPathDecimal;
  * - The fhir/fhir-test-cases vendor directory is not installed
  * - An input file referenced by the test XML is not present on disk
  * - The expected output type is not yet supported (e.g. Quantity)
+ * - The case is listed in R5_KNOWN_GAPS and still does not pass
  */
 #[CoversClass(FHIRPathService::class)]
 #[CoversClass(FHIRPathEvaluator::class)]
 final class FHIRPathSpecificationTest extends TestCase
 {
-    private FHIRPathService $service;
+    /**
+     * R5 cases the engine does not pass yet, by test name, with the reason.
+     *
+     * Each still runs, and fails once it passes, so an entry cannot outlive the gap it describes.
+     */
+    private const R5_KNOWN_GAPS = [
+        'defineVariable1'         => self::NO_DEFINE_VARIABLE,
+        'defineVariable2'         => self::NO_DEFINE_VARIABLE,
+        'defineVariable3'         => self::NO_DEFINE_VARIABLE,
+        'defineVariable4'         => self::NO_DEFINE_VARIABLE,
+        'defineVariable5'         => self::NO_DEFINE_VARIABLE,
+        'defineVariable6'         => self::NO_DEFINE_VARIABLE,
+        'defineVariable7'         => self::NO_DEFINE_VARIABLE,
+        'defineVariable8'         => self::NO_DEFINE_VARIABLE,
+        'defineVariable13'        => self::NO_DEFINE_VARIABLE,
+        'defineVariable14'        => self::NO_DEFINE_VARIABLE,
+        'defineVariable15'        => self::NO_DEFINE_VARIABLE,
+        'dvConceptMapExample'     => self::NO_DEFINE_VARIABLE,
+        'defineVariable19'        => self::NO_DEFINE_VARIABLE,
+        'dvParametersDontColide'  => self::NO_DEFINE_VARIABLE,
+        'testPlusDate19'          => 'adding 0.1 seconds to a dateTime leaves it unchanged',
+        'testPlusTime1'           => self::TIME_BECOMES_DATE_TIME,
+        'testPlusTime2'           => self::TIME_BECOMES_DATE_TIME,
+        'testPlusTime3'           => self::TIME_BECOMES_DATE_TIME,
+        'testMinus7'              => self::TIME_BECOMES_DATE_TIME,
+        'testMinus8'              => self::TIME_BECOMES_DATE_TIME,
+        'testLogEmpty3'           => 'log() with an empty base does not return empty',
+        'testPolymorphicsC'       => 'lenient access to a choice variant such as valueQuantity is not supported',
+        'testHasTemplateId1'      => self::NO_CDA_INPUT,
+        'testHasTemplateId2'      => self::NO_CDA_INPUT,
+        'testHasTemplateId3'      => self::NO_CDA_INPUT,
+        'txTest01'                => self::NO_TERMINOLOGIES,
+        'txTest02'                => self::NO_TERMINOLOGIES,
+        'txTest03'                => self::NO_TERMINOLOGIES,
+    ];
 
-    private FHIRSerializationService $serialization;
+    private const NO_DEFINE_VARIABLE = 'defineVariable() is not implemented';
+
+    private const TIME_BECOMES_DATE_TIME = 'time arithmetic returns a dateTime on the current date';
+
+    private const NO_CDA_INPUT = 'hasTemplateIdOf() is not implemented, and this suite cannot load the CDA input file';
+
+    private const NO_TERMINOLOGIES = '%terminologies is not implemented';
+
+    private FHIRPathService $service;
 
     protected function setUp(): void
     {
-        $this->service       = new FHIRPathService();
-        $this->serialization = FHIRSerializationService::createDefault();
+        $this->service = new FHIRPathService();
     }
 
     /**
-     * Build the data set from the official FHIR FHIRPath test XML.
+     * The official R4 cases.
      *
-     * Each yielded row: [expression, inputFile|null, expectedOutputs[], isInvalid, isPredicate, mode]
+     * @return iterable<string, array{FhirVersion, string, string|null, list<array{type: string, value: string}>, bool, bool, string, string|null}>
+     */
+    public static function provideR4TestCases(): iterable
+    {
+        return self::readTestCases(FhirVersion::R4);
+    }
+
+    /**
+     * The official R5 cases, under keys that cannot clash with the R4 ones.
+     *
+     * @return iterable<string, array{FhirVersion, string, string|null, list<array{type: string, value: string}>, bool, bool, string, string|null}>
+     */
+    public static function provideR5TestCases(): iterable
+    {
+        foreach (self::readTestCases(FhirVersion::R5) as $key => $case) {
+            $case[7] = self::R5_KNOWN_GAPS[$key] ?? null;
+
+            yield 'r5-' . $key => $case;
+        }
+    }
+
+    /**
+     * Build the data set from one release's official FHIRPath test XML.
+     *
+     * Each yielded row: [version, expression, inputFile|null, expectedOutputs[], isInvalid, isPredicate, mode, knownGap|null]
      *
      * When the vendor directory is not installed a single sentinel row is yielded
      * so PHPUnit does not treat the empty data set as an error. The test method
      * detects the sentinel and skips itself.
      *
-     * @return iterable<string, array{string, string|null, list<array{type: string, value: string}>, bool, bool, string}>
+     * @return iterable<string, array{FhirVersion, string, string|null, list<array{type: string, value: string}>, bool, bool, string, string|null}>
      */
-    public static function provideFHIRPathTestCases(): iterable
+    private static function readTestCases(FhirVersion $version): iterable
     {
+        $release   = strtolower($version->value);
         $vendorDir = dirname(__DIR__, 5) . '/vendor';
-        $xmlFile   = $vendorDir . '/fhir/fhir-test-cases/r4/fhirpath/tests-fhir-r4.xml';
+        $xmlFile   = $vendorDir . "/fhir/fhir-test-cases/{$release}/fhirpath/tests-fhir-{$release}.xml";
 
         if (!file_exists($xmlFile)) {
             // Yield a sentinel so PHPUnit sees a non-empty provider;
             // the test method detects the magic expression and skips.
-            yield '__vendor_not_installed__' => ['__skip__', null, [], false, false, ''];
+            yield '__vendor_not_installed__' => [$version, '__skip__', null, [], false, false, '', null];
 
             return;
         }
@@ -101,12 +173,14 @@ final class FHIRPathSpecificationTest extends TestCase
                 }
 
                 yield $key => [
+                    $version,
                     $expression,
                     $inputFile !== '' ? $inputFile : null,
                     $outputs,
                     $isInvalid,
                     $isPredicate,
                     $mode,
+                    null,
                 ];
             }
         }
@@ -115,8 +189,40 @@ final class FHIRPathSpecificationTest extends TestCase
     /**
      * @param list<array{type: string, value: string}> $expectedOutputs
      */
-    #[DataProvider('provideFHIRPathTestCases')]
+    #[DataProvider('provideR4TestCases')]
+    #[DataProvider('provideR5TestCases')]
     public function testFHIRPathSpecificationCase(
+        FhirVersion $version,
+        string $expression,
+        ?string $inputFile,
+        array $expectedOutputs,
+        bool $isInvalid,
+        bool $isPredicate,
+        string $mode,
+        ?string $knownGap,
+    ): void {
+        if ($knownGap === null) {
+            $this->assertSpecificationCase($version, $expression, $inputFile, $expectedOutputs, $isInvalid, $isPredicate, $mode);
+
+            return;
+        }
+
+        try {
+            $this->assertSpecificationCase($version, $expression, $inputFile, $expectedOutputs, $isInvalid, $isPredicate, $mode);
+        } catch (SkippedTest $skipped) {
+            throw $skipped;
+        } catch (AssertionFailedError|FHIRPathException|FHIRSerializationException) {
+            $this->markTestSkipped("Known gap: {$knownGap}");
+        }
+
+        self::fail('This case passes now. Remove it from the known gaps.');
+    }
+
+    /**
+     * @param list<array{type: string, value: string}> $expectedOutputs
+     */
+    private function assertSpecificationCase(
+        FhirVersion $version,
         string $expression,
         ?string $inputFile,
         array $expectedOutputs,
@@ -146,18 +252,14 @@ final class FHIRPathSpecificationTest extends TestCase
         $expectsException   = $isInvalid && empty($expectedOutputs);
         $toleratesException = $isInvalid && !empty($expectedOutputs);
 
-        if ($expectsException) {
-            $this->expectException(FHIRPathException::class);
-        }
-
         $resource = $inputFile !== null
-            ? $this->loadResourceFile($vendorDir . '/fhir/fhir-test-cases/r4/' . $inputFile)
+            ? $this->loadResourceFile($version, $vendorDir . '/fhir/fhir-test-cases/' . strtolower($version->value) . '/' . $inputFile)
             : new \stdClass();
 
         try {
-            $result = $this->service->evaluate($expression, $resource, fhirVersion: 'R4', strictMode: $mode === 'strict');
+            $result = $this->service->evaluate($expression, $resource, fhirVersion: $version->value, strictMode: $mode === 'strict');
         } catch (FHIRPathException $e) {
-            if ($toleratesException) {
+            if ($expectsException || $toleratesException) {
                 // Throwing is a valid outcome when the expression is marked invalid.
                 // Credit one assertion so PHPUnit does not flag this as a risky test.
                 $this->addToAssertionCount(1);
@@ -169,8 +271,7 @@ final class FHIRPathSpecificationTest extends TestCase
         }
 
         if ($expectsException) {
-            // expectException already set; execution should not reach here
-            return;
+            self::fail("Expected an error for expression: {$expression}");
         }
 
         if ($isPredicate) {
@@ -267,7 +368,7 @@ final class FHIRPathSpecificationTest extends TestCase
      * Deserialize a FHIR resource file (JSON or XML) to a typed model object.
      * Skips the test when the file cannot be found.
      */
-    private function loadResourceFile(string $path): object
+    private function loadResourceFile(FhirVersion $version, string $path): object
     {
         if (!file_exists($path)) {
             $this->markTestSkipped("Input file not found: {$path}");
@@ -278,7 +379,7 @@ final class FHIRPathSpecificationTest extends TestCase
             self::fail("Could not read input file: {$path}");
         }
 
-        return $this->serialization->deserialize($contents);
+        return FHIRSerializationService::createDefault($version)->deserialize($contents);
     }
 
     /**
