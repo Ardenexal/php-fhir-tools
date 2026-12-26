@@ -152,6 +152,20 @@ final class EvaluationContextTest extends TestCase
     }
 
     /**
+     * A variable must reach every item and argument evaluated after it was defined.
+     *
+     * @param \Closure(EvaluationContext): EvaluationContext $derive
+     */
+    #[DataProvider('provideDerivedContexts')]
+    public function testEveryDerivedContextKeepsDefinedVariables(\Closure $derive): void
+    {
+        $value   = Collection::single('x');
+        $context = (new EvaluationContext())->withDefinedVariable('a', $value);
+
+        self::assertSame($value, $derive($context)->getDefinedVariable('a'));
+    }
+
+    /**
      * @return iterable<string, array{\Closure(EvaluationContext): EvaluationContext}>
      */
     public static function provideDerivedContexts(): iterable

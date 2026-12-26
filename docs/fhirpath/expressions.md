@@ -75,7 +75,8 @@ The parser and evaluator support the core FHIRPath 2.0 syntax:
 | ``%`vs-[name]` ``, ``%`ext-[name]` `` | `http://hl7.org/fhir/ValueSet/[name]`, `http://hl7.org/fhir/StructureDefinition/[name]`. Quote the name with backticks, because `-` is otherwise read as subtraction |
 
 An unknown name throws an `EvaluationException`. A constant you supply on the context with
-`withExternalConstant()` takes precedence over these built-ins.
+`withExternalConstant()` takes precedence over these built-ins. An expression can bind its own names with
+[`defineVariable()`](functions/navigation.md#variables).
 
 Bind `%resource` separately when the focus is a node inside a resource rather than the resource
 itself. SDC does this to evaluate an expression on a QuestionnaireResponse item while `%resource`

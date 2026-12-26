@@ -539,6 +539,12 @@ final class FHIRPathEvaluator implements ExpressionVisitor
             return Collection::empty();
         }
 
+        // The expression starts from a whole collection, so the path starts at each of its items
+        $collectionInput = $this->context->getCollectionInput();
+        if ($collectionInput !== null) {
+            return $this->visitForEach($collectionInput, $node);
+        }
+
         // Navigate from current node
         $currentNode = $this->context->getCurrentNode();
         if ($currentNode === null) {
@@ -668,7 +674,43 @@ final class FHIRPathEvaluator implements ExpressionVisitor
     }
 
     /**
-     * Call a function on its input collection, leaving the context as it was before the call.
+     * Bind a variable for the rest of the current chain, as defineVariable() does.
+     *
+     * The context is replaced, not restored after the call, which is what makes the variable visible
+     * to the next step. {@see visitOperand()} and evaluateWithContext() end its scope.
+     *
+     * @internal
+     *
+     * @throws EvaluationException When the name is already in use, a built-in or host constant included
+     */
+    public function defineVariable(string $name, Collection $value): void
+    {
+        if ($this->context->getDefinedVariable($name) !== null
+            || $this->context->hasExternalConstant($name)
+            || $this->resolveEnvironmentVariable($name) !== null
+        ) {
+            throw new EvaluationException("Variable '%{$name}' is already defined");
+        }
+
+        $this->context = $this->context->withDefinedVariable($name, $value);
+    }
+
+    /**
+     * Evaluate part of an expression whose variables must not outlive it, such as an operand.
+     *
+     * An exception skips the restore; the enclosing evaluate() or evaluateWithContext() makes up for it.
+     */
+    private function visitOperand(ExpressionNode $node): Collection
+    {
+        $context       = $this->context;
+        $result        = $node->accept($this);
+        $this->context = $context;
+
+        return $result;
+    }
+
+    /**
+     * Call a function on its input collection.
      */
     private function callFunction(FunctionCallNode $node, Collection $inputCollection): Collection
     {
@@ -714,7 +756,7 @@ final class FHIRPathEvaluator implements ExpressionVisitor
         // Per FHIRPath spec, expressions like "1 > 2 is Boolean" are invalid because
         // it's unclear whether it means "(1 > 2) is Boolean" or "1 > (2 is Boolean)"
         $operator = $node->getOperator();
-        $left     = $node->getLeft()->accept($this);
+        $left     = $this->visitOperand($node->getLeft());
 
         // When the left operand alone decides `and`, `or` or `implies`, the right one is not
         // evaluated: `false and X` is false, `true or X` is true and `false implies X` is true for
@@ -732,7 +774,7 @@ final class FHIRPathEvaluator implements ExpressionVisitor
             return Collection::single($decided);
         }
 
-        $right = $node->getRight()->accept($this);
+        $right = $this->visitOperand($node->getRight());
 
         return match ($operator) {
             // Union operator
@@ -780,7 +822,7 @@ final class FHIRPathEvaluator implements ExpressionVisitor
      */
     public function visitUnaryOperator(UnaryOperatorNode $node): Collection
     {
-        $operand = $node->getOperand()->accept($this);
+        $operand = $this->visitOperand($node->getOperand());
 
         if ($operand->isEmpty()) {
             return Collection::empty();
@@ -833,7 +875,7 @@ final class FHIRPathEvaluator implements ExpressionVisitor
     public function visitIndexer(IndexerNode $node): Collection
     {
         $collection  = $node->getCollection()->accept($this);
-        $indexResult = $node->getIndex()->accept($this);
+        $indexResult = $this->visitOperand($node->getIndex());
 
         if ($indexResult->isEmpty() || !$indexResult->isSingle()) {
             return Collection::empty();
@@ -852,7 +894,8 @@ final class FHIRPathEvaluator implements ExpressionVisitor
      */
     public function visitTypeExpression(TypeExpressionNode $node): Collection
     {
-        // Evaluate the expression to get the collection to check/cast
+        // Evaluate the expression to get the collection to check/cast. Its variables stay visible, because
+        // `.as(T)` and `.is(T)` are steps in a chain and parse to this same node.
         $collection = $node->getExpression()->accept($this);
         $operator   = $node->getOperator();
 
@@ -919,6 +962,12 @@ final class FHIRPathEvaluator implements ExpressionVisitor
     public function visitExternalConstant(ExternalConstantNode $node): Collection
     {
         $name = $node->getName();
+
+        // defineVariable() refuses the name of a constant or built-in, so checking variables first hides neither
+        $defined = $this->context->getDefinedVariable($name);
+        if ($defined !== null) {
+            return $defined;
+        }
 
         // User-supplied constants take priority over built-ins
         if ($this->context->hasExternalConstant($name)) {
@@ -1018,7 +1067,7 @@ final class FHIRPathEvaluator implements ExpressionVisitor
 
         $items = [];
         foreach ($node->getElements() as $itemNode) {
-            $result = $itemNode->accept($this);
+            $result = $this->visitOperand($itemNode);
             $items  = [...$items, ...$result->toArray()];
         }
 

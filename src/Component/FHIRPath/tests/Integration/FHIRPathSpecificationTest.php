@@ -45,20 +45,6 @@ final class FHIRPathSpecificationTest extends TestCase
      * Each still runs, and fails once it passes, so an entry cannot outlive the gap it describes.
      */
     private const R5_KNOWN_GAPS = [
-        'defineVariable1'         => self::NO_DEFINE_VARIABLE,
-        'defineVariable2'         => self::NO_DEFINE_VARIABLE,
-        'defineVariable3'         => self::NO_DEFINE_VARIABLE,
-        'defineVariable4'         => self::NO_DEFINE_VARIABLE,
-        'defineVariable5'         => self::NO_DEFINE_VARIABLE,
-        'defineVariable6'         => self::NO_DEFINE_VARIABLE,
-        'defineVariable7'         => self::NO_DEFINE_VARIABLE,
-        'defineVariable8'         => self::NO_DEFINE_VARIABLE,
-        'defineVariable13'        => self::NO_DEFINE_VARIABLE,
-        'defineVariable14'        => self::NO_DEFINE_VARIABLE,
-        'defineVariable15'        => self::NO_DEFINE_VARIABLE,
-        'dvConceptMapExample'     => self::NO_DEFINE_VARIABLE,
-        'defineVariable19'        => self::NO_DEFINE_VARIABLE,
-        'dvParametersDontColide'  => self::NO_DEFINE_VARIABLE,
         'testPlusDate19'          => 'adding 0.1 seconds to a dateTime leaves it unchanged',
         'testPlusTime1'           => self::TIME_BECOMES_DATE_TIME,
         'testPlusTime2'           => self::TIME_BECOMES_DATE_TIME,
@@ -74,8 +60,6 @@ final class FHIRPathSpecificationTest extends TestCase
         'txTest02'                => self::NO_TERMINOLOGIES,
         'txTest03'                => self::NO_TERMINOLOGIES,
     ];
-
-    private const NO_DEFINE_VARIABLE = 'defineVariable() is not implemented';
 
     private const TIME_BECOMES_DATE_TIME = 'time arithmetic returns a dateTime on the current date';
 
