@@ -196,4 +196,43 @@ final class ConformsToFunctionTest extends TestCase
 
         self::assertSame($versionedUrl, $capturedUrl);
     }
+
+    // -------------------------------------------------------------------------
+    // Validators that evaluate FHIRPath themselves
+    // -------------------------------------------------------------------------
+
+    /**
+     * A validator usually evaluates invariants with the same evaluator, on nodes of its own choosing.
+     * What follows conformsTo() must still navigate from the outer expression's node.
+     */
+    public function testExpressionContinuesFromItsOwnNodeAfterTheValidatorEvaluates(): void
+    {
+        $this->evaluator->setConformsToValidator(function(): bool {
+            $this->evaluate('family', ['family' => 'Chalmers']);
+
+            return true;
+        });
+
+        $patient = ['resourceType' => 'Patient', 'id' => 'p1', 'name' => [['family' => 'Chalmers']]];
+
+        self::assertSame([true], $this->evaluate("conformsTo('" . self::PROFILE_URL . "') and name.exists()", $patient)->toArray());
+        // No operator here, so only evaluate() itself can put the outer context back
+        self::assertSame([true, 'p1'], $this->evaluate("conformsTo('" . self::PROFILE_URL . "').combine(id)", $patient)->toArray());
+    }
+
+    public function testExpressionContinuesFromItsOwnNodeAfterTheValidatorFails(): void
+    {
+        $this->evaluator->setConformsToValidator(function(): bool {
+            try {
+                $this->evaluate('noSuchFunction()', ['family' => 'Chalmers']);
+            } catch (EvaluationException) {
+            }
+
+            return true;
+        });
+
+        $result = $this->evaluate("conformsTo('" . self::PROFILE_URL . "').combine(id)", ['resourceType' => 'Patient', 'id' => 'p1']);
+
+        self::assertSame([true, 'p1'], $result->toArray());
+    }
 }
