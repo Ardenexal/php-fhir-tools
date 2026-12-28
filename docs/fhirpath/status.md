@@ -32,11 +32,7 @@ functions rather than a fixed count.
 
 {% hint style="warning" %}
 * **Semantic validation** — the parser does not reject every ambiguous expression that the spec
-  requires parentheses for (e.g. constructs like `1 > 2 is Boolean`). A handful of conformance
-  cases that exercise this fail.
-* **FHIR deserialization** — many specification test cases cannot run because the test fixtures
-  fail to deserialize from XML/JSON. This is a limitation in the Serialization component, not in
-  FHIRPath itself, so those cases are skipped rather than failed.
+  requires parentheses for (e.g. constructs like `1 > 2 is Boolean`).
 {% endhint %}
 
 {% hint style="info" %}
@@ -47,11 +43,10 @@ to clear that state, mitigating the previously reported flakiness.
 
 ## Specification conformance
 
-The component ships with the official FHIR FHIRPath specification test suite (loaded from the
-`fhir/fhir-test-cases` package) and tracks progress against it. Conformance is **in progress**:
-core expression and function tests pass, a small number fail on the semantic-validation edge
-cases noted above, and a large block is skipped because of the deserialization limitation rather
-than evaluator defects.
+The component runs the official FHIR FHIRPath specification test cases for R4 and R5, loaded from the
+`fhir/fhir-test-cases` package. The `conformsTo()` cases of both releases are skipped, because the suite
+sets up no profile validator. The other R4 cases pass. The other R5 cases that do not pass yet are
+listed, with the reason for each, in `R5_KNOWN_GAPS` in `FHIRPathSpecificationTest`.
 
 {% hint style="info" %}
 Exact pass/fail/skip counts shift as work continues, so they are intentionally not quoted here.
