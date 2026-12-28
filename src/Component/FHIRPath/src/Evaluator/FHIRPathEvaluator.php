@@ -357,12 +357,16 @@ final class FHIRPathEvaluator implements ExpressionVisitor
     /**
      * Evaluate an expression against a resource
      *
+     * A function can call back into this method while an expression is running, as a conformsTo()
+     * validator does, so the evaluation in progress gets its own context back afterwards.
+     *
      * @param ExpressionNode         $expression The parsed expression (AST)
      * @param mixed                  $resource   The FHIR resource or data to evaluate against
      * @param EvaluationContext|null $context    Optional evaluation context
      */
     public function evaluate(ExpressionNode $expression, mixed $resource, ?EvaluationContext $context = null): Collection
     {
+        $savedContext  = $this->context;
         $this->context = $context ?? new EvaluationContext();
 
         // Only default the root to the evaluated node. A caller that supplied one means it:
@@ -381,7 +385,11 @@ final class FHIRPathEvaluator implements ExpressionVisitor
             $this->context->setCurrentNode($resource);
         }
 
-        $result = $this->acceptInEvaluation($expression);
+        try {
+            $result = $this->acceptInEvaluation($expression);
+        } finally {
+            $this->context = $savedContext;
+        }
 
         // Normalize FHIR primitive wrapper objects to their scalar values in the final
         // output collection. Internal evaluation keeps wrappers for sub-element navigation
@@ -589,14 +597,7 @@ final class FHIRPathEvaluator implements ExpressionVisitor
         // Each function is responsible for its own empty-input behaviour per the FHIRPath spec.
         // e.g. isDistinct({}) → true, exists({}) → false, count({}) → 0, not({}) → {}
         if ($node->getMember() instanceof FunctionCallNode) {
-            $oldContext    = $this->context;
-            $this->context = $this->context->withCollectionInput($objectResult);
-
-            try {
-                return $node->getMember()->accept($this);
-            } finally {
-                $this->context = $oldContext;
-            }
+            return $this->callFunction($node->getMember(), $objectResult);
         }
 
         // Property navigation: empty input propagates as empty (cannot navigate a property of nothing)
@@ -616,25 +617,31 @@ final class FHIRPathEvaluator implements ExpressionVisitor
             return Collection::empty();
         }
 
-        // Property navigation: iterate per-item and flatten results
-        $member     = $node->getMember();
+        return $this->visitForEach($objectResult, $node->getMember());
+    }
+
+    /**
+     * Evaluate a node once per item, with that item as the current node, and flatten the results.
+     */
+    private function visitForEach(Collection $items, ExpressionNode $node): Collection
+    {
         $oldContext = $this->context;
         $results    = [];
         $scopes     = [];
 
         try {
-            foreach ($objectResult->toArray() as $index => $item) {
-                $this->context = $oldContext->withCurrentNode($item)->withBundleEntryScope($objectResult->scopeAt($index));
+            foreach ($items->toArray() as $index => $item) {
+                $this->context = $oldContext->withCurrentNode($item)->withBundleEntryScope($items->scopeAt($index));
 
-                $memberResult = $member->accept($this);
-                $offset       = count($results);
-                foreach ($memberResult->getScopes() as $position => $scope) {
+                $itemResult = $node->accept($this);
+                $offset     = count($results);
+                foreach ($itemResult->getScopes() as $position => $scope) {
                     $scopes[$offset + $position] = $scope;
                 }
 
                 // Append in place: spreading into a new array per item would copy everything gathered
                 // so far, making wide navigations quadratic.
-                foreach ($memberResult->toArray() as $value) {
+                foreach ($itemResult->toArray() as $value) {
                     $results[] = $value;
                 }
             }
@@ -650,17 +657,24 @@ final class FHIRPathEvaluator implements ExpressionVisitor
      */
     public function visitFunctionCall(FunctionCallNode $node): Collection
     {
-        // When called via visitMemberAccess on a function call, collectionInput holds the
-        // full focus collection. Consume it so it doesn't leak to nested evaluations.
-        $collectionInput = $this->context->getCollectionInput();
-        if ($collectionInput !== null) {
-            $inputCollection   = $collectionInput;
-            $this->context     = $this->context->withCollectionInput(null);
-        } else {
-            // Called directly (not via member access) — use the current node
+        // A pending collection input is the call's input. Without one, the input is the current node.
+        $inputCollection = $this->context->getCollectionInput();
+        if ($inputCollection === null) {
             $input           = $this->context->getCurrentNode();
             $inputCollection = $input !== null ? $this->wrapValue($input)->withScope($this->context->getBundleEntryScope()) : Collection::empty();
         }
+
+        return $this->callFunction($node, $inputCollection);
+    }
+
+    /**
+     * Call a function on its input collection, leaving the context as it was before the call.
+     */
+    private function callFunction(FunctionCallNode $node, Collection $inputCollection): Collection
+    {
+        // Always a copy: a registered function may pass its context to evaluate(), which changes it.
+        // A pending input is only for the first step of a path, so the arguments do not get it.
+        $context = $this->context->withCollectionInput(null);
 
         // Get the function from the registry
         $registry = FunctionRegistry::getInstance();
@@ -680,7 +694,7 @@ final class FHIRPathEvaluator implements ExpressionVisitor
         }
 
         // Execute the function
-        $result = $function->execute($inputCollection, $evaluatedParams, $this->context);
+        $result = $function->execute($inputCollection, $evaluatedParams, $context);
 
         // Whatever a function derives from values of one Bundle entry belongs to that entry, which
         // covers the functions that know nothing of scopes, such as toString() and replace().

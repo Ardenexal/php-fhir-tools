@@ -18,9 +18,8 @@ final class EvaluationContext
      * @param array<string, mixed>  $variables         Variable storage ($this, $index, $total)
      * @param array<string, mixed>  $externalConstants External constants (%)
      * @param string|null           $fhirVersion       Optional FHIR version hint, e.g. 'R4', 'R4B', 'R5'
-     * @param Collection|null       $collectionInput   set by visitMemberAccess when calling a function so that
-     *                                                 visitFunctionCall receives the full collection as input
-     *                                                 instead of a per-item single-item collection
+     * @param Collection|null       $collectionInput   The input for a function call that starts the expression, when that
+     *                                                 is a whole collection rather than the current node
      * @param bool                  $strictMode        When true, runtime semantic validation is enabled
      * @param mixed                 $containerResource The resource that CONTAINS $rootResource, set only when
      *                                                 $rootResource is a contained resource. FHIR defines
@@ -143,8 +142,9 @@ final class EvaluationContext
     }
 
     /**
-     * Get the pending collection input set by visitMemberAccess for function dispatch.
-     * This is consumed once by visitFunctionCall and not propagated to child contexts.
+     * Get the pending collection input: the input for a function call that starts the expression.
+     *
+     * Null means that such a call takes the current node. It is not propagated to child contexts.
      */
     public function getCollectionInput(): ?Collection
     {
@@ -153,7 +153,6 @@ final class EvaluationContext
 
     /**
      * Return an immutable copy of this context with a pending collection input.
-     * Used by visitMemberAccess to pass the whole focus collection to a function call.
      */
     public function withCollectionInput(?Collection $input): self
     {
@@ -347,7 +346,7 @@ final class EvaluationContext
      *
      * Cloning carries every other field, including `$containerResource` and `$resourceNode`, so a
      * field added later cannot be lost by a `with*` method that forgets to pass it. The collection
-     * input is cleared because one function call consumes it; only withCollectionInput() sets it.
+     * input is cleared because it belongs to the start of one expression; only withCollectionInput() sets it.
      */
     private function derive(): self
     {
