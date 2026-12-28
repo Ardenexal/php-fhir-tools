@@ -181,11 +181,10 @@ jobs:
     # allow. SYMFONY_REQUIRE restricts them all through Flex, and the assertion step proves it.
     # Flex stays out of the way otherwise: recipes are disabled when the root does not require it.
     #
-    # NOTE: the "6.4.*" leg is not a pure 6.4 tree. framework-bundle 6.4 permits console ^7, and
-    # brianium/paratest (a root dev dependency) requires ^7.4.7, so this leg has always installed
-    # console 7.x, which is why SYMFONY_REQUIRE lets 7.4 in. That is why nothing here caught the
-    # generator commands being written in Symfony's 7.3-only invokable style. The console lower
-    # bound is covered by the symfony-lower-bound job below, which installs the component standalone.
+    # Two root dev dependencies cannot be installed with Symfony 6.4: brianium/paratest requires
+    # console ^7.4.7, and symfony/ai-symfony-mate-extension requires dependency-injection ^7.3. The
+    # "6.4.*" leg removes both and runs the same tests with PHPUnit, so every Symfony component it
+    # tests is a 6.4 release.
     cross-version-test:
         runs-on: ubuntu-latest
         needs: quality-gate
@@ -199,7 +198,7 @@ jobs:
                     -   php-version: '8.3'
                         symfony-version: '8.1.*'
         env:
-            SYMFONY_REQUIRE: ${{ matrix.symfony-version == '6.4.*' && '6.4.*||7.4.*' || matrix.symfony-version }}
+            SYMFONY_REQUIRE: ${{ matrix.symfony-version }}
 
         steps:
             -   uses: actions/checkout@v4
@@ -209,6 +208,10 @@ jobs:
                 with:
                     php-version: ${{ matrix.php-version }}
                     extensions: ctype, iconv, zip
+
+            -   name: Remove dev dependencies that need Symfony 7
+                if: matrix.symfony-version == '6.4.*'
+                run: composer remove --dev --no-update brianium/paratest symfony/ai-symfony-mate-extension
 
             -   name: Install dependencies with Symfony ${{ matrix.symfony-version }}
                 run: |
@@ -224,10 +227,24 @@ jobs:
             -   name: FHIR core packages
                 uses: ./.github/actions/fhir-core-packages
 
+            # Keep these directories in step with test:components in composer.json, or 6.4 skips a
+            # suite without an error. They include the bundle, so test:bundle does not run again here.
+            -   name: Run component tests without ParaTest
+                if: matrix.symfony-version == '6.4.*'
+                run: >-
+                    php ./vendor/bin/phpunit --no-coverage
+                    src/Bundle/FHIRBundle/tests/
+                    src/Component/CodeGeneration/tests/
+                    src/Component/Serialization/tests/
+                    src/Component/FHIRPath/tests/
+                    src/Component/Validation/tests/
+
             -   name: Run component tests
+                if: matrix.symfony-version != '6.4.*'
                 run: composer run test:components
 
             -   name: Test bundle integration
+                if: matrix.symfony-version != '6.4.*'
                 run: composer run test:bundle
 
     # Invokes both generator commands against Symfony 6.4 — the lowest version

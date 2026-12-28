@@ -357,7 +357,7 @@ jobs:
     # the lower bound of one package and the upper bound of the rest, so the harness now pins all
     # of them and the assertion below covers each.
     #
-    # This cannot run in the monorepo root or the demo app: brianium/paratest requires
+    # This cannot run in the monorepo root as it stands or in the demo app: brianium/paratest requires
     # symfony/console ^7.4.7, and demo/composer.json pins every Symfony package to 7.4.*. Hence
     # the standalone consumer install under tests/Compat/symfony-6.4.
     symfony-lower-bound:
