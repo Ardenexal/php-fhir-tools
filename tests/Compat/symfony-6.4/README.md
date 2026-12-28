@@ -55,7 +55,9 @@ This directory is a standalone consumer install that registers both commands in 
 ## Why not the demo app or the monorepo root
 
 - `demo/composer.json` pins every Symfony package to `7.4.*`.
-- The monorepo root cannot install console 6.4 at all: `brianium/paratest` requires `^7.4.7`.
+- The monorepo root cannot install console 6.4 as it stands: `brianium/paratest` requires `^7.4.7`.
+  The `cross-version-test` job in `main.yml` removes ParaTest to test on 6.4, but only runs after a
+  merge.
 
 Hence a separate install. The two components are consumed through `path` repositories with
 `symlink: false`, so:

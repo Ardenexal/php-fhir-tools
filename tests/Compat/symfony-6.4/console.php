@@ -8,7 +8,7 @@ declare(strict_types=1);
  * ardenexal/fhir-code-generation declares support for.
  *
  * The demo application cannot serve this purpose: demo/composer.json pins every Symfony
- * package to 7.4.*, and the monorepo root cannot install console 6.4 either because
+ * package to 7.4.*, and the monorepo root as it stands cannot install console 6.4 because
  * brianium/paratest requires ^7.4.7. Hence a standalone consumer install.
  *
  * fhir.ig.packages is normally supplied by the bundle's DI configuration; here the
