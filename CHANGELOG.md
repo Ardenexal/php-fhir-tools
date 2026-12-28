@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- [FHIRPath] `defineVariable(name [, projection])` binds `%name` for the rest of the chain, so `group.select(defineVariable('grp').element.select(%grp.source & '#' & code))` can read an outer element. It follows FHIRPath 3.0 and works for every FHIR version. Defining a name again while it is still visible, or using the name of a built-in or of a constant you supplied, throws an `EvaluationException`. If your application registers its own `defineVariable` function, remove that registration, because the name is now taken
+
 ### Fixed
 - [FHIRPath] The rest of an expression after `conformsTo()` now reads the right node when the validator callback evaluates FHIRPath with the same service. `conformsTo('…') and name.exists()` used to look for `name` on the last node the callback evaluated
 

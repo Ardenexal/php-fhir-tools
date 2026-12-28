@@ -15,11 +15,21 @@ namespace Ardenexal\FHIRTools\Component\FHIRPath\Evaluator;
 final class EvaluationContext
 {
     /**
+     * Variables bound by defineVariable(), by name.
+     *
+     * Set only by withDefinedVariable(), on a copy, so a context the caller passed in never holds
+     * variables from an expression it was used for.
+     *
+     * @var array<string, Collection>
+     */
+    private array $definedVariables = [];
+
+    /**
      * @param array<string, mixed>  $variables         Variable storage ($this, $index, $total)
      * @param array<string, mixed>  $externalConstants External constants (%)
      * @param string|null           $fhirVersion       Optional FHIR version hint, e.g. 'R4', 'R4B', 'R5'
-     * @param Collection|null       $collectionInput   The input for a function call that starts the expression, when that
-     *                                                 is a whole collection rather than the current node
+     * @param Collection|null       $collectionInput   What the expression starts from, when that is a whole collection
+     *                                                 rather than the current node
      * @param bool                  $strictMode        When true, runtime semantic validation is enabled
      * @param mixed                 $containerResource The resource that CONTAINS $rootResource, set only when
      *                                                 $rootResource is a contained resource. FHIR defines
@@ -142,9 +152,10 @@ final class EvaluationContext
     }
 
     /**
-     * Get the pending collection input: the input for a function call that starts the expression.
+     * Get the pending collection input: what a path or function call at the start of the expression
+     * works on.
      *
-     * Null means that such a call takes the current node. It is not propagated to child contexts.
+     * Null means the current node. A context made for another node or `$` variable drops it.
      */
     public function getCollectionInput(): ?Collection
     {
@@ -288,6 +299,27 @@ final class EvaluationContext
     {
         $clone = $this->derive();
         unset($clone->variables[$name]);
+
+        return $clone;
+    }
+
+    /**
+     * Get the value of a variable bound by defineVariable(), or null when the name is not bound.
+     *
+     * A variable bound to nothing is an empty collection, not null.
+     */
+    public function getDefinedVariable(string $name): ?Collection
+    {
+        return $this->definedVariables[$name] ?? null;
+    }
+
+    /**
+     * Return an immutable copy of this context with a variable bound by defineVariable().
+     */
+    public function withDefinedVariable(string $name, Collection $value): self
+    {
+        $clone                          = clone $this;
+        $clone->definedVariables[$name] = $value;
 
         return $clone;
     }

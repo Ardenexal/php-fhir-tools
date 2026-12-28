@@ -134,6 +134,7 @@ final class FunctionRegistry
 
         // Utility functions
         $this->registerSafe(new TraceFunction());
+        $this->registerSafe(new DefineVariableFunction());
         $this->registerSafe(new AggregateFunction());
 
         // Combining functions
