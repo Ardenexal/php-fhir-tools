@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [FHIRPath] `defineVariable(name [, projection])` binds `%name` for the rest of the chain, so `group.select(defineVariable('grp').element.select(%grp.source & '#' & code))` can read an outer element. It follows FHIRPath 3.0 and works for every FHIR version. Defining a name again while it is still visible, or using the name of a built-in or of a constant you supplied, throws an `EvaluationException`. If your application registers its own `defineVariable` function, remove that registration, because the name is now taken
 
 ### Fixed
+- **[FHIRPath] Codes that begin like a date, such as the LOINC codes `8480-6` and `8462-4`, now compare as text.** `code = '8480-6'` used to return empty and `~` returned false, so `coding.where(code = '8480-6')` found nothing. Any string starting with four digits and a hyphen, or with `T` and two digits, was affected
 - [FHIRPath] The rest of an expression after `conformsTo()` now reads the right node when the validator callback evaluates FHIRPath with the same service. `conformsTo('…') and name.exists()` used to look for `name` on the last node the callback evaluated
 
 ## [0.8.1] - 2026-12-04
