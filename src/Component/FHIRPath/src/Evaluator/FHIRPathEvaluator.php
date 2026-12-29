@@ -1771,7 +1771,7 @@ final class FHIRPathEvaluator implements ExpressionVisitor
      * FHIRPath semantics:
      * - Empty needle → empty result
      * - Needle with more than one item → error
-     * - Needle found in haystack → true; otherwise → false
+     * - Needle equal (`=`) to an item of the haystack → true; otherwise → false
      */
     private function evaluateMembership(Collection $needle, Collection $haystack): Collection
     {
@@ -1783,12 +1783,11 @@ final class FHIRPathEvaluator implements ExpressionVisitor
             throw new EvaluationException("'in' operator requires a single item on the left side");
         }
 
-        // Normalize to unwrap FHIR primitive wrappers before comparison
-        $needleValue = $this->normalizeValue($needle->first());
+        $equality = $this->comparisonService->getItemEquality();
+        $value    = $needle->first();
 
         foreach ($haystack as $item) {
-            // phpcs:ignore SlevomatCodingStandard.Operators.DisallowEqualOperators
-            if ($this->normalizeValue($item) == $needleValue) {
+            if ($equality->equals($item, $value) === true) {
                 return Collection::single(true);
             }
         }
