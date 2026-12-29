@@ -7,6 +7,7 @@ namespace Ardenexal\FHIRTools\Component\FHIRPath\Function;
 use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\BundleEntryScope;
 use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\Collection;
 use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\EvaluationContext;
+use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\ItemEquality;
 use Ardenexal\FHIRTools\Component\FHIRPath\Exception\EvaluationException;
 use Ardenexal\FHIRTools\Component\FHIRPath\Expression\ExpressionNode;
 use Ardenexal\FHIRTools\Component\FHIRPath\Type\FHIRPathDecimal;
@@ -104,6 +105,21 @@ abstract class AbstractFunction implements FunctionInterface
         }
 
         return Collection::from($normalized);
+    }
+
+    /**
+     * What `=` means, for a function that the specification defines by it.
+     *
+     * @throws EvaluationException If the context has no evaluator
+     */
+    protected function getItemEquality(EvaluationContext $context): ItemEquality
+    {
+        $evaluator = $context->getEvaluator();
+        if ($evaluator === null) {
+            throw new EvaluationException('Evaluator not available in context');
+        }
+
+        return $evaluator->getComparisonService()->getItemEquality();
     }
 
     /**

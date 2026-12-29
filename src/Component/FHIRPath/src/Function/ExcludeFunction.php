@@ -6,10 +6,12 @@ namespace Ardenexal\FHIRTools\Component\FHIRPath\Function;
 
 use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\Collection;
 use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\EvaluationContext;
+use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\ItemSet;
+use Ardenexal\FHIRTools\Component\FHIRPath\Exception\EvaluationException;
 use Ardenexal\FHIRTools\Component\FHIRPath\Expression\ExpressionNode;
 
 /**
- * Returns items in this collection that are not in the other collection.
+ * Returns items in this collection that the other collection does not hold, by FHIRPath `=`.
  *
  * @author FHIR Tools Contributors
  */
@@ -25,8 +27,13 @@ class ExcludeFunction extends AbstractFunction
         $this->validateParameterCount($parameters, 1);
 
         /** @var ExpressionNode $otherExpr */
-        $otherExpr   = $parameters[0];
-        $otherResult = $this->evaluateParameter($otherExpr, $context);
+        $otherExpr = $parameters[0];
+        $evaluator = $context->getEvaluator();
+        if ($evaluator === null) {
+            throw new EvaluationException('Evaluator not available in context');
+        }
+
+        $otherResult = $evaluator->evaluateWithContext($otherExpr, $context);
 
         if ($input->isEmpty()) {
             return Collection::empty();
@@ -36,13 +43,14 @@ class ExcludeFunction extends AbstractFunction
             return $input;
         }
 
-        // evaluateParameter() already unwrapped the exclusions; unwrap each input item the same way so
-        // a FHIR primitive wrapper compares equal to its plain scalar.
-        $normalizedOtherItems = $otherResult->toArray();
+        $excluded = new ItemSet($this->getItemEquality($context));
+        foreach ($otherResult as $item) {
+            $excluded->add($item);
+        }
 
         $indexes = [];
         foreach ($input as $index => $item) {
-            if (!in_array($context->normalizeValue($item), $normalizedOtherItems, true)) {
+            if ($excluded->find($item) === null) {
                 $indexes[] = $index;
             }
         }

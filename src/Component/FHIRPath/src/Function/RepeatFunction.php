@@ -7,6 +7,7 @@ namespace Ardenexal\FHIRTools\Component\FHIRPath\Function;
 use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\BundleEntryScope;
 use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\Collection;
 use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\EvaluationContext;
+use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\ItemSet;
 use Ardenexal\FHIRTools\Component\FHIRPath\Exception\EvaluationException;
 use Ardenexal\FHIRTools\Component\FHIRPath\Expression\ExpressionNode;
 
@@ -17,8 +18,8 @@ use Ardenexal\FHIRTools\Component\FHIRPath\Expression\ExpressionNode;
  * the results with the current collection. This process repeats on the newly
  * added items until no more new items appear (fixed-point / transitive closure).
  *
- * Cycle-safe: items are tracked by identity key so the same object is never
- * visited twice, preventing infinite loops in circular structures.
+ * An item equal (FHIRPath `=`) to one already found is not added or projected again,
+ * so circular structures terminate.
  *
  * Spec reference: FHIRPath §5.3.13 (N1 draft) / §5.8 (some editions).
  *
@@ -35,7 +36,7 @@ final class RepeatFunction extends AbstractFunction
      * Execute the repeat function on the input collection.
      *
      * Applies the projection expression recursively to discover all reachable items
-     * through transitive closure. Tracks visited items by identity to prevent infinite loops.
+     * through transitive closure.
      *
      * @param Collection        $input      The input collection to start from
      * @param array<int, mixed> $parameters [0] = projection expression to apply recursively
@@ -68,48 +69,30 @@ final class RepeatFunction extends AbstractFunction
         //
         // Output is deduplicated by value, as the spec requires. Traversal also tells origins apart:
         // two equal references in different Bundle entries can lead to different resources.
-        $result    = [];
-        $seen      = [];
-        $visited   = [];
-        $positions = [];
-        $frontier  = [];
-        $origins   = [];
-        $tracked   = false;
+        $found    = new ItemSet($this->getItemEquality($context));
+        $visited  = [];
+        $origins  = [];
+        $tracked  = false;
+        $frontier = [];
 
         foreach ($input as $index => $item) {
-            $key   = $this->itemKey($item);
-            $scope = $input->scopeAt($index);
-            $visit = $key . $this->originKey($scope);
-
-            $seen[$key] = true;
-            if (!isset($visited[$visit])) {
-                $visited[$visit] = true;
-                $frontier[]      = [$item, $scope];
-            }
+            $frontier[] = [$item, $input->scopeAt($index)];
         }
 
-        while (!empty($frontier)) {
+        while ($frontier !== []) {
             $nextFrontier = [];
 
             foreach ($frontier as [$item, $scope]) {
                 $itemContext = $context->withCurrentNode($item)->withBundleEntryScope($scope)->withVariable('this', $item);
                 $projected   = $evaluator->evaluateWithContext($projection, $itemContext);
 
-                foreach ($projected as $position => $projectedItem) {
-                    $key            = $this->itemKey($projectedItem);
-                    $projectedScope = $projected->scopeAt($position);
-                    $visit          = $key . $this->originKey($projectedScope);
+                foreach ($projected as $index => $projectedItem) {
+                    $projectedScope = $projected->scopeAt($index);
+                    $position       = $found->add($projectedItem);
+                    $visit          = $position . $this->originKey($projectedScope);
 
-                    if (!isset($seen[$key])) {
-                        $seen[$key]      = true;
-                        $positions[$key] = count($result);
-                        $result[]        = $projectedItem;
-                    }
-
-                    if (isset($positions[$key])) {
-                        $origins[$positions[$key]][] = $projectedScope;
-                        $tracked                     = $tracked || $projectedScope !== null;
-                    }
+                    $origins[$position][] = $projectedScope;
+                    $tracked              = $tracked || $projectedScope !== null;
 
                     if (!isset($visited[$visit])) {
                         $visited[$visit] = true;
@@ -121,7 +104,7 @@ final class RepeatFunction extends AbstractFunction
             $frontier = $nextFrontier;
         }
 
-        return Collection::from($result)->withScopes($tracked ? Collection::mergeOrigins($origins) : []);
+        return Collection::from($found->items())->withScopes($tracked ? Collection::mergeOrigins($origins) : []);
     }
 
     /**
@@ -131,30 +114,5 @@ final class RepeatFunction extends AbstractFunction
     private function originKey(?BundleEntryScope $scope): string
     {
         return $scope === null ? '' : '|' . $scope->path;
-    }
-
-    /**
-     * Generate a unique key for an item to track whether we've seen it before.
-     *
-     * This prevents infinite loops by ensuring each unique item is processed only once.
-     *
-     * @param mixed $item The item to generate a key for
-     *
-     * @return string A unique string identifier for this item
-     */
-    private function itemKey(mixed $item): string
-    {
-        // For simple values (strings, numbers, booleans, null), serialize them
-        if (is_scalar($item) || $item === null) {
-            return serialize($item);
-        }
-
-        // For objects, use PHP's built-in object hash (unique per object instance)
-        if (is_object($item)) {
-            return spl_object_hash($item);
-        }
-
-        // For arrays and other types, serialize them
-        return serialize($item);
     }
 }

@@ -161,6 +161,47 @@ final class ValueEqualityTest extends TestCase
     }
 
     /**
+     * @return iterable<string, array{string, list<mixed>}>
+     */
+    public static function setFunctions(): iterable
+    {
+        yield 'union of primitives' => ['name.given.union(name.given).count()', [3]];
+        yield 'union operator' => ['(name | name).count()', [2]];
+        yield 'union within one side' => ['(name | {}).count()', [2]];
+        yield 'intersect of primitives' => ['name[0].given.intersect(name[2].given).count()', [2]];
+        yield 'intersect of complex values' => ['name[0].intersect(name[2]).count()', [1]];
+        yield 'repeat of primitives' => ['name.repeat(given).count()', [3]];
+        yield 'repeat keeps an item equal to the input' => ['name[0].repeat($this).count()', [1]];
+        yield 'distinct' => ['name.distinct().count()', [2]];
+        yield 'distinct keeps the first, in order' => ['name.distinct().given.first()', ['Peter']];
+        yield 'isDistinct with a duplicate' => ['name.isDistinct()', [false]];
+        yield 'isDistinct without one' => ['name.take(2).isDistinct()', [true]];
+        yield 'exclude' => ['name[0].exclude(name[2]).count()', [0]];
+        yield 'exclude keeps duplicates of the rest' => ['name.exclude(name[1]).count()', [2]];
+        yield 'numbers of different types' => ['(2 | 2.0).count()', [1]];
+        yield 'dates of different precision are both kept' => ['(birthDate | @1974).count()', [2]];
+        yield 'many items' => ['(contact.name | contact.name).count()', [40]];
+        yield 'many items, found again' => ['contact.name.take(40).intersect(contact.name.skip(70)).count()', [10]];
+    }
+
+    /**
+     * @param list<mixed> $expected
+     */
+    #[DataProvider('setFunctions')]
+    public function testSetFunctionsCompareValues(string $expression, array $expected): void
+    {
+        $name     = ['family' => 'Chalmers', 'given' => ['Peter', 'James']];
+        $contacts = array_map(static fn (int $n): array => ['name' => ['given' => ['Kim'], 'family' => 'F' . $n]], range(1, 40));
+
+        $this->assertSameOnArrayAndModel($expected, $expression, [
+            'resourceType' => 'Patient',
+            'name'         => [$name, ['given' => ['Jim']], array_reverse($name)],
+            'birthDate'    => '1974-12-25',
+            'contact'      => [...$contacts, ...$contacts],
+        ]);
+    }
+
+    /**
      * XML keeps a decimal's text, which JSON decoding does not.
      *
      * @return iterable<string, array{string, list<mixed>}>
@@ -259,6 +300,8 @@ final class ValueEqualityTest extends TestCase
 
         self::assertSame([true], (new FHIRPathService())->evaluate('x[0] = x[1]', $values)->toArray());
         self::assertSame([false], (new FHIRPathService())->evaluate('x[0] = x[2]', $values)->toArray());
+        self::assertSame([2], (new FHIRPathService())->evaluate('x.distinct().count()', $values)->toArray());
+        self::assertSame([2], (new FHIRPathService())->evaluate('x.repeat(self).count()', $values)->toArray());
     }
 
     /**

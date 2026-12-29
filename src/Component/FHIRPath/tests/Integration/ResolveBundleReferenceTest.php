@@ -385,8 +385,7 @@ final class ResolveBundleReferenceTest extends TestCase
     #[DataProvider('shapes')]
     public function testValuesMergedFromEntriesThatDisagreeAreNotGuessed(bool $asModel): void
     {
-        // union() merges two equal strings into one item that means two different patients. Models
-        // hold separate primitive objects, which union() keeps apart, so each resolves on its own.
+        // union() merges two equal references into one item that means two different patients
         $this->configureServer();
         $bundle = $this->bundle([
             $this->patientEntry('http://a.example/fhir/Patient/p1', 'FromA'),
@@ -397,7 +396,7 @@ final class ResolveBundleReferenceTest extends TestCase
 
         $resolved = $this->evaluate('(Bundle.entry[1].resource.subject.reference | Bundle.entry[3].resource.subject.reference).resolve().name.family', $bundle);
 
-        self::assertSame($asModel ? ['FromA', 'FromB'] : [], $resolved->toArray());
+        self::assertSame([], $resolved->toArray());
         self::assertSame([], $this->requested);
     }
 
@@ -412,8 +411,7 @@ final class ResolveBundleReferenceTest extends TestCase
 
         $family = $this->evaluate('(Bundle.entry[1].resource.subject.reference | Bundle.entry[2].resource.subject.reference).resolve().name.family', $bundle);
 
-        // union() only merges the raw strings; two equal StringPrimitive objects stay as two items.
-        self::assertSame(['FromA'], array_values(array_unique($family->toArray())));
+        self::assertSame(['FromA'], $family->toArray());
     }
 
     /**

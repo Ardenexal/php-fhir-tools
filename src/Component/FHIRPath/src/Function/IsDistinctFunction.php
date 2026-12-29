@@ -6,6 +6,7 @@ namespace Ardenexal\FHIRTools\Component\FHIRPath\Function;
 
 use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\Collection;
 use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\EvaluationContext;
+use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\ItemSet;
 
 /**
  * isDistinct() : Boolean
@@ -13,8 +14,7 @@ use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\EvaluationContext;
  * Returns true if all items in the collection are distinct (no duplicates).
  * Returns true for empty collections and single-item collections.
  *
- * Uses the same key strategy as distinct(): serialize() for scalars/null and
- * spl_object_hash() for objects, which matches object-identity semantics.
+ * Items are duplicates when FHIRPath `=` holds for them, as in distinct().
  *
  * @author FHIR Tools Contributors
  */
@@ -48,53 +48,16 @@ final class IsDistinctFunction extends AbstractFunction
             return Collection::single(true);
         }
 
-        $seen = []; // Track items we've already encountered
+        $seen = new ItemSet($this->getItemEquality($context));
 
         foreach ($input as $item) {
-            $key = $this->itemKey($item, $context);
-
-            if (isset($seen[$key])) {
-                // Found a duplicate - collection is NOT distinct
+            if ($seen->find($item) !== null) {
                 return Collection::single(false);
             }
 
-            $seen[$key] = true; // Mark this item as seen
+            $seen->add($item);
         }
 
-        // Made it through all items without finding duplicates
         return Collection::single(true);
-    }
-
-    /**
-     * Generate a unique key for an item to detect duplicates.
-     *
-     * This method creates consistent keys for comparison:
-     *   - Scalars (strings, numbers, booleans) and null: serialized value
-     *   - Objects: unique object instance identifier
-     *   - Arrays: serialized value
-     *
-     * @param mixed $item The item to generate a key for
-     *
-     * @return string A unique string identifier for this item
-     */
-    private function itemKey(mixed $item, EvaluationContext $context): string
-    {
-        // Normalize FHIR primitive wrappers to their scalar values for key comparison
-        // so that two StringPrimitive('Peter') objects are treated as equal.
-        $normalized = $context->normalizeValue($item);
-
-        // For simple values (strings, numbers, booleans, null), serialize them
-        if (is_scalar($normalized) || $normalized === null) {
-            return serialize($normalized);
-        }
-
-        // For objects, use PHP's built-in object hash (unique per object instance)
-        // Two different object instances are considered different even if they have same properties
-        if (is_object($normalized)) {
-            return spl_object_hash($normalized);
-        }
-
-        // For arrays and other types, serialize them
-        return serialize($normalized);
     }
 }

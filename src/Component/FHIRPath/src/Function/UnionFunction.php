@@ -34,6 +34,6 @@ final class UnionFunction extends AbstractFunction
         $otherExpr       = $parameters[0];
         $otherCollection = $evaluator->evaluateWithContext($otherExpr, $context);
 
-        return $input->union($otherCollection);
+        return $input->union($otherCollection, $this->getItemEquality($context));
     }
 }
