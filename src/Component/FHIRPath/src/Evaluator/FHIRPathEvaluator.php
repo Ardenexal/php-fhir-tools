@@ -1150,6 +1150,27 @@ final class FHIRPathEvaluator implements ExpressionVisitor
     }
 
     /**
+     * The FHIR type of a model object, or null for any other object.
+     *
+     * A profile or generated extension class answers with the type it constrains, such as `Extension`.
+     */
+    public function fhirTypeOf(object $value): ?string
+    {
+        return $this->isFhirModelClass($value::class)
+            ? $this->structureKinds->declaredFhirTypeName($value) ?? $this->typeResolver->inferType($value)
+            : null;
+    }
+
+    /**
+     * The FHIR type of a value that a model holds as a PHP scalar, such as 'decimal' for the string in
+     * `valueDecimal`, or null when nothing declares one.
+     */
+    public function scalarPropertyType(object $node, string $propertyName): ?string
+    {
+        return $this->resolveFhirPropertyType($node, $propertyName);
+    }
+
+    /**
      * Whether the class is a FHIR model at all.
      *
      * The map above answers the empty array both for "not a FHIR model" and for "a model carrying no

@@ -10,8 +10,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - [FHIRPath] `defineVariable(name [, projection])` binds `%name` for the rest of the chain, so `group.select(defineVariable('grp').element.select(%grp.source & '#' & code))` can read an outer element. It follows FHIRPath 3.0 and works for every FHIR version. Defining a name again while it is still visible, or using the name of a built-in or of a constant you supplied, throws an `EvaluationException`. If your application registers its own `defineVariable` function, remove that registration, because the name is now taken
 
+### Changed
+- **[FHIRPath] `=` and `!=` now compare complex values by what they hold, on models as on raw arrays.** Two are equal when they have the same type and the same elements, in any key order. `name[0] = name[1]` used to be false on a model for two identical names, and on a raw array whose keys were in another order
+- [FHIRPath] A Quantity without a UCUM code, or with a `comparator`, now compares element by element. `3 tablets` equals `3 tablets`, where the result used to be empty. `<10 mg` no longer equals `10 mg`
+- [FHIRPath] A number now compares with a quantity as one with the unit `'1'`, so `1 = 1 '1'` is true instead of empty. A quantity compared with anything else that is not a quantity is false, where it used to be empty
+- [FHIRPath] A string no longer equals a decimal: `'1' = 1.0` was true, although `'1' = 1` was false. If your raw arrays hold decimals as strings, compare them with `toDecimal()`
+- [FHIRPath] Close values are no longer taken as equal: `0.001 'g' = 1.0005 'mg'` and two instants less than a millisecond apart are now false
+
 ### Fixed
 - **[FHIRPath] Codes that begin like a date, such as the LOINC codes `8480-6` and `8462-4`, now compare as text.** `code = '8480-6'` used to return empty and `~` returned false, so `coding.where(code = '8480-6')` found nothing. Any string starting with four digits and a hyphen, or with `T` and two digits, was affected
+- [FHIRPath] Comparing two Identifiers or two ContactPoints with `=`, `!=` or `~` now gives an answer. It always returned empty (#286)
+- [FHIRPath] Decimals on a model now compare as numbers. Read from XML, `1.50` did not equal `1.5`, and comparing `1E3` with a decimal literal failed with a PHP `ValueError`
+- [FHIRPath] A `time` on a model now equals the time literal it matches, such as `value = @T10:00:00`, which was always false
 - [FHIRPath] The rest of an expression after `conformsTo()` now reads the right node when the validator callback evaluates FHIRPath with the same service. `conformsTo('…') and name.exists()` used to look for `name` on the last node the callback evaluated
 
 ## [0.8.1] - 2026-12-04

@@ -494,7 +494,7 @@ final class ComparisonServiceTest extends TestCase
         self::assertTrue($result->first());
     }
 
-    public function testQuantityComparisonMissingCodeReturnsEmpty(): void
+    public function testAQuantityWithoutACodeIsNotEqualToOneWithACode(): void
     {
         $left = Collection::single([
             'value' => 10.0,
@@ -509,6 +509,6 @@ final class ComparisonServiceTest extends TestCase
 
         $result = $this->service->compareEquality($left, $right, '=');
 
-        self::assertTrue($result->isEmpty());
+        self::assertSame([false], $result->toArray());
     }
 }
