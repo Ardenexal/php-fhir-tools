@@ -777,9 +777,10 @@ final class ComparisonService
             return true;
         }
 
-        // The prefix check comes first because it is cheap and rules out nearly every string
+        // The prefix check comes first because it is cheap and rules out nearly every string. It also
+        // rules out a code such as `2012-99`, which has the shape of a date but no such month.
         return is_string($value)
-            && preg_match('/^@?(\d{4}-|T\d{2})/', $value) === 1
+            && preg_match('/^@?(\d{4}-(0[1-9]|1[0-2])(?!-(00|3[2-9]|[4-9]\d))|T([01]\d|2[0-4]))/', $value) === 1
             && $this->getDateTimePrecision($value)        !== null;
     }
 
