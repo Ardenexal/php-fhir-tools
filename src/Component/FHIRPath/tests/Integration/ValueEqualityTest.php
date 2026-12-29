@@ -36,6 +36,10 @@ final class ValueEqualityTest extends TestCase
         yield 'ordering' => ["code.coding[0].code > '8462-4'", [true]];
         yield 'year and text' => ["'2012-ABC' = '2012-ABC'", [true]];
         yield 'time prefix and text' => ["'T12x' = 'T12x'", [true]];
+        yield 'no such month' => ["'2012-99' = '2012-01-01'", [false]];
+        yield 'no such day' => ["'2012-01-45' = '2012-01'", [false]];
+        yield 'no such hour' => ["'T77' = 'T10:00'", [false]];
+        yield 'dates as text stay incomparable' => ["'2012-01-31' = '2012-01'", []];
         yield 'a date is still a date' => ['effective = @2020-01-02T10:00:00+10:00', [true]];
         yield 'dates of different precision stay incomparable' => ['effective = @2020-01-02', []];
     }
