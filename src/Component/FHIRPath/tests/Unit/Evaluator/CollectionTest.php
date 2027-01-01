@@ -7,6 +7,8 @@ namespace Ardenexal\FHIRTools\Component\FHIRPath\Tests\Unit\Evaluator;
 use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\BundleEntryScope;
 use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\BundleIndex;
 use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\Collection;
+use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\FHIRPathEvaluator;
+use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\ItemEquality;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -81,7 +83,7 @@ final class CollectionTest extends TestCase
     {
         $collection1 = Collection::from([1, 2, 3]);
         $collection2 = Collection::from([3, 4, 5]);
-        $result      = $collection1->union($collection2);
+        $result      = $collection1->union($collection2, $this->equality());
 
         self::assertSame([1, 2, 3, 4, 5], $result->toArray());
     }
@@ -91,7 +93,7 @@ final class CollectionTest extends TestCase
         // FHIRPath union should preserve both integer 1 and boolean true as distinct values
         $collection1 = Collection::from([1]);
         $collection2 = Collection::from([true]);
-        $result      = $collection1->union($collection2);
+        $result      = $collection1->union($collection2, $this->equality());
 
         self::assertSame([1, true], $result->toArray());
         self::assertSame(2, $result->count());
@@ -103,7 +105,7 @@ final class CollectionTest extends TestCase
         // The expression evaluates to (1 | true), which should be [1, true] not [1]
         $collection1 = Collection::from([1, 2]);
         $collection2 = Collection::from([true, false]);
-        $result      = $collection1->union($collection2);
+        $result      = $collection1->union($collection2, $this->equality());
 
         self::assertSame([1, 2, true, false], $result->toArray());
         self::assertSame(4, $result->count());
@@ -114,7 +116,7 @@ final class CollectionTest extends TestCase
         // Ensure identical values (same type and value) are deduplicated
         $collection1 = Collection::from([1, 2, 3]);
         $collection2 = Collection::from([2, 3, 4]);
-        $result      = $collection1->union($collection2);
+        $result      = $collection1->union($collection2, $this->equality());
 
         self::assertSame([1, 2, 3, 4], $result->toArray());
     }
@@ -123,7 +125,7 @@ final class CollectionTest extends TestCase
     {
         $collection1 = Collection::from([1, 2, 3, 4]);
         $collection2 = Collection::from([3, 4, 5, 6]);
-        $result      = $collection1->intersect($collection2);
+        $result      = $collection1->intersect($collection2, $this->equality());
 
         self::assertSame([3, 4], $result->toArray());
     }
@@ -259,7 +261,7 @@ final class CollectionTest extends TestCase
     {
         $scope = new BundleEntryScope(new BundleIndex('bundle'), 'entry', '0');
 
-        $union = Collection::from(['a', 'a'])->withScope($scope)->union(Collection::single('b'));
+        $union = Collection::from(['a', 'a'])->withScope($scope)->union(Collection::single('b'), $this->equality());
 
         self::assertSame(['a', 'b'], $union->toArray());
         self::assertSame($scope, $union->scopeAt(0));
@@ -271,7 +273,7 @@ final class CollectionTest extends TestCase
         $left  = new BundleEntryScope(new BundleIndex('bundle'), 'left', '0');
         $right = new BundleEntryScope(new BundleIndex('bundle'), 'right', '1');
 
-        $union = Collection::single('a')->withScope($left)->union(Collection::single('a')->withScope($right));
+        $union = Collection::single('a')->withScope($left)->union(Collection::single('a')->withScope($right), $this->equality());
 
         self::assertCount(1, $union);
         self::assertSame([$left, $right], $union->scopeAt(0)?->origins);
@@ -282,7 +284,7 @@ final class CollectionTest extends TestCase
         $left  = new BundleEntryScope(new BundleIndex('bundle'), 'left', '0');
         $right = new BundleEntryScope(new BundleIndex('bundle'), 'right', '1');
 
-        $both = Collection::from(['a', 'c'])->withScope($left)->intersect(Collection::from(['a', 'b'])->withScope($right));
+        $both = Collection::from(['a', 'c'])->withScope($left)->intersect(Collection::from(['a', 'b'])->withScope($right), $this->equality());
 
         self::assertSame(['a'], $both->toArray());
         self::assertSame([$left, $right], $both->scopeAt(0)?->origins);
@@ -297,5 +299,10 @@ final class CollectionTest extends TestCase
         self::assertNull(Collection::from(['a', 'b'])->withScopes([0 => $first, 1 => $second])->soleScope());
         self::assertNull(Collection::from(['a', 'b'])->withScopes([0 => $first])->soleScope());
         self::assertNull(Collection::from(['a'])->soleScope());
+    }
+
+    private function equality(): ItemEquality
+    {
+        return (new FHIRPathEvaluator())->getComparisonService()->getItemEquality();
     }
 }

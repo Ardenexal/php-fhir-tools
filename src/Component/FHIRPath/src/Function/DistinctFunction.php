@@ -6,9 +6,10 @@ namespace Ardenexal\FHIRTools\Component\FHIRPath\Function;
 
 use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\Collection;
 use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\EvaluationContext;
+use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\ItemSet;
 
 /**
- * Returns collection with duplicate values removed.
+ * Returns the collection with each item once, by FHIRPath `=`.
  *
  * @author FHIR Tools Contributors
  */
@@ -27,39 +28,17 @@ class DistinctFunction extends AbstractFunction
             return Collection::empty();
         }
 
-        $distinct = [];
-        $seen     = [];
+        $distinct = new ItemSet($this->getItemEquality($context));
         $origins  = [];
         $tracked  = $input->getScopes() !== [];
 
         foreach ($input as $index => $item) {
-            $key = $this->getItemKey($item, $context);
-            if (!isset($seen[$key])) {
-                $seen[$key] = count($distinct);
-                $distinct[] = $item;
-            }
+            $position = $distinct->add($item);
             if ($tracked) {
-                $origins[$seen[$key]][] = $input->scopeAt($index);
+                $origins[$position][] = $input->scopeAt($index);
             }
         }
 
-        return Collection::from($distinct)->withScopes(Collection::mergeOrigins($origins));
-    }
-
-    private function getItemKey(mixed $item, EvaluationContext $context): string
-    {
-        // Normalize FHIR primitive wrappers to their scalar values for key comparison
-        // so that two StringPrimitive('Peter') objects are treated as equal.
-        $normalized = $context->normalizeValue($item);
-
-        if (is_scalar($normalized) || $normalized === null) {
-            return serialize($normalized);
-        }
-
-        if (is_object($normalized)) {
-            return spl_object_hash($normalized);
-        }
-
-        return serialize($normalized);
+        return Collection::from($distinct->items())->withScopes(Collection::mergeOrigins($origins));
     }
 }

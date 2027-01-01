@@ -98,6 +98,86 @@ final class ItemEquality
     }
 
     /**
+     * A key that equal items share, so that only the items under one key have to be compared.
+     *
+     * Items that share a key need not be equal: a key reads text that looks like a number or a date as
+     * one, and a complex value only to a depth.
+     *
+     * @param int $depth how many levels of a complex value the key reads
+     */
+    public function key(mixed $item, int $depth): string
+    {
+        $value = is_scalar($item) ? $item : $this->unwrap($item);
+
+        if ($value instanceof FHIRPathDecimal || $value instanceof FHIRPathTemporalTypeInterface) {
+            $value = $value instanceof FHIRPathDecimal ? $value->value : $value->getValue();
+        }
+
+        return match (true) {
+            is_string($value)                     => $this->stringKey($value),
+            is_array($value) || is_object($value) => $this->complexKey($value, $depth),
+            is_bool($value)                       => 'b' . (int) $value,
+            default                               => $this->numberKey($value),
+        };
+    }
+
+    private function stringKey(string $value): string
+    {
+        if (strspn($value, self::AMBIGUOUS_START, 0, 1) === 0) {
+            return 's' . $value;
+        }
+
+        if (is_numeric(ltrim($value, '@'))) {
+            return $this->numberKey(ltrim($value, '@'));
+        }
+
+        $temporal = self::asLiteral($value);
+
+        return $this->comparison->getDateTimePrecision($temporal) === null ? 's' . $value : 't' . $this->comparison->canonicalDateTime($temporal);
+    }
+
+    /** A number equals the quantity it converts to, so the two share a key. */
+    private function numberKey(mixed $value): string
+    {
+        $quantity = ComparisonService::numberAsQuantity($value);
+
+        return $quantity === null ? 'n' : 'q' . $this->comparison->canonicalQuantity($quantity);
+    }
+
+    /**
+     * @param array<array-key, mixed>|object $value
+     */
+    private function complexKey(array|object $value, int $depth): string
+    {
+        $quantity = $this->comparison->comparableQuantity($value);
+        if ($quantity !== null) {
+            return 'q' . $this->comparison->canonicalQuantity($quantity);
+        }
+
+        if ($depth === 0) {
+            return 'c';
+        }
+
+        // Added up, because the elements of a raw array come in whatever order the JSON had them
+        $sum = 0;
+        foreach (self::presentChildren($value) as $name => $child) {
+            if (!is_array($child) || !array_is_list($child)) {
+                $sum += crc32($name . $this->key($child, $depth - 1));
+
+                continue;
+            }
+
+            // The first level only counts a list, which is enough to tell most values apart
+            $sum += crc32($name . count($child));
+            foreach ($depth > 1 ? $child : [] as $index => $listed) {
+                $sum += crc32($name . $index . $this->key($listed, $depth - 1));
+            }
+        }
+
+        return 'c' . $sum;
+    }
+
+    /**
      * @param mixed $a the first item, which knows its type
      * @param mixed $x its value
      * @param mixed $b the second item

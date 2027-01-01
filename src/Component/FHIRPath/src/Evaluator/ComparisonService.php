@@ -780,6 +780,16 @@ final class ComparisonService
     }
 
     /**
+     * The same text for dates and times that are equal, whatever timezone they are written in.
+     */
+    public function canonicalDateTime(string $value): string
+    {
+        $value = $this->normalizeDateTimeString($value);
+
+        return (string) ($this->hasTimezone($value) ? $this->utcMicroseconds($value) ?? $value : $value);
+    }
+
+    /**
      * A date and time with a timezone as microseconds since the Unix epoch, or null when it is not one.
      */
     private function utcMicroseconds(string $value): ?int

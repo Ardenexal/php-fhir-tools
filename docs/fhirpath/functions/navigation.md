@@ -10,8 +10,8 @@ icon: sitemap
 | Function | Description | Example |
 |----------|-------------|---------|
 | `children()` | Returns all direct child nodes of each input item. | `Patient.children()` |
-| `descendants()` | Returns all descendant nodes recursively (shorthand for `repeat(children())`). | `Patient.descendants()` |
-| `repeat(projection)` | Applies the projection repeatedly, unioning results until no new items appear (transitive closure). Cycle-safe. | `Questionnaire.repeat(item)` |
+| `descendants()` | Returns all descendant nodes recursively (like `repeat(children())`, but it keeps equal nodes). | `Patient.descendants()` |
+| `repeat(projection)` | Applies the projection repeatedly, adding results until no new items appear (transitive closure). An item equal to one already found is not added again, so cycles end. | `Questionnaire.repeat(item)` |
 
 ## Utility
 

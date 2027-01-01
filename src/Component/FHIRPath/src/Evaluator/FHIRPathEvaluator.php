@@ -778,7 +778,7 @@ final class FHIRPathEvaluator implements ExpressionVisitor
 
         return match ($operator) {
             // Union operator
-            TokenType::PIPE => $left->union($right),
+            TokenType::PIPE => $left->union($right, $this->comparisonService->getItemEquality()),
 
             // Arithmetic operators (require single values)
             TokenType::PLUS     => $this->evaluateArithmetic($left, $right, fn ($a, $b) => $a + $b, TokenType::PLUS),

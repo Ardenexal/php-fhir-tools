@@ -34,6 +34,6 @@ final class IntersectFunction extends AbstractFunction
         $otherExpr       = $parameters[0];
         $otherCollection = $evaluator->evaluateWithContext($otherExpr, $context);
 
-        return $input->intersect($otherCollection);
+        return $input->intersect($otherCollection, $this->getItemEquality($context));
     }
 }

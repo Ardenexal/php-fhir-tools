@@ -276,67 +276,58 @@ final readonly class Collection implements \IteratorAggregate, \Countable
     }
 
     /**
-     * Perform a union with another collection (combines items, removes duplicates).
-     *
-     * Uses strict comparison (===) to determine uniqueness, ensuring that values
-     * of different types (e.g., integer 1 and boolean true) are treated as distinct.
-     * This aligns with FHIRPath's type-aware equality semantics.
+     * The items of both collections in order, each once by FHIRPath `=`.
      */
-    public function union(self $other): self
+    public function union(self $other, ItemEquality $equality): self
     {
-        // Per FHIRPath spec: union returns the combined collection with ALL duplicates removed
-        // (not just cross-collection duplicates). Start with an empty result and add items
-        // from both sides, skipping any that are already present.
-        $result  = [];
+        $result  = new ItemSet($equality);
         $origins = [];
         $tracked = $this->scopes !== [] || $other->scopes !== [];
 
         foreach ([$this, $other] as $side) {
             foreach ($side->items as $index => $item) {
-                $position = array_search($item, $result, true);
-                if ($position === false) {
-                    $position = count($result);
-                    $result[] = $item;
-                }
+                $position = $result->add($item);
                 if ($tracked) {
                     $origins[$position][] = $side->scopes[$index] ?? null;
                 }
             }
         }
 
-        return new self($result, true, null, self::mergeOrigins($origins));
+        return new self($result->items(), true, null, self::mergeOrigins($origins));
     }
 
     /**
-     * Perform an intersection with another collection (keeps only common items)
+     * The items of this collection that the other one also holds, each once by FHIRPath `=`.
      */
-    public function intersect(self $other): self
+    public function intersect(self $other, ItemEquality $equality): self
     {
-        $result  = [];
+        $theirs       = new ItemSet($equality);
+        $theirOrigins = [];
+        $tracked      = $this->scopes !== [] || $other->scopes !== [];
+
+        foreach ($other->items as $index => $item) {
+            $position                  = $theirs->add($item);
+            $theirOrigins[$position][] = $other->scopes[$index] ?? null;
+        }
+
+        $result  = new ItemSet($equality);
         $origins = [];
-        $tracked = $this->scopes !== [] || $other->scopes !== [];
 
         foreach ($this->items as $index => $item) {
-            $matches = array_keys($other->items, $item, true);
-            if ($matches === []) {
+            $match = $theirs->find($item);
+            if ($match === null) {
                 continue;
             }
 
-            $position = array_search($item, $result, true);
-            if ($position === false) {
-                $position = count($result);
-                $result[] = $item;
-            }
-
+            $position = $result->add($item);
             if ($tracked) {
+                $merged               = isset($origins[$position]) ? [] : $theirOrigins[$match];
                 $origins[$position][] = $this->scopes[$index] ?? null;
-                foreach ($matches as $match) {
-                    $origins[$position][] = $other->scopes[$match] ?? null;
-                }
+                array_push($origins[$position], ...$merged);
             }
         }
 
-        return new self($result, true, null, self::mergeOrigins($origins));
+        return new self($result->items(), true, null, self::mergeOrigins($origins));
     }
 
     /**
