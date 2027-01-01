@@ -766,9 +766,9 @@ final class ComparisonService
     /**
      * Detect if a value is a date/datetime/time string.
      *
-     * Detects bare ISO date strings (YYYY-MM...) and time strings (THH:MM...).
-     * Requires at least year+hyphen for dates to avoid false-positives on plain integers.
-     * Also accepts legacy @ -prefixed literals for safety.
+     * The whole string has to be an ISO date, dateTime or time, not only its start: a code such as the
+     * LOINC `8480-6` begins like a date and is not one. A date needs at least year and month, because a
+     * bare year is indistinguishable from an integer. A leading `@` is accepted.
      */
     public function isDateTimeString(mixed $value): bool
     {
@@ -777,14 +777,11 @@ final class ComparisonService
             return true;
         }
 
-        if (!is_string($value)) {
-            return false;
-        }
-
-        // Bare ISO date: starts with YYYY- (e.g. "2020-01-15")
-        // Bare time: starts with T + digits (e.g. "T10:30:00")
-        // Legacy @ -prefixed (e.g. "@2020-01-15") accepted for safety
-        return preg_match('/^(@?\d{4}-|@?T\d{2})/', $value) === 1;
+        // The prefix check comes first because it is cheap and rules out nearly every string. It also
+        // rules out a code such as `2012-99`, which has the shape of a date but no such month.
+        return is_string($value)
+            && preg_match('/^@?(\d{4}-(0[1-9]|1[0-2])(?!-(00|3[2-9]|[4-9]\d))|T([01]\d|2[0-4]))/', $value) === 1
+            && $this->getDateTimePrecision($value)        !== null;
     }
 
     /**
