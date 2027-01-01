@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ardenexal\FHIRTools\Bundle\FHIRBundle\DependencyInjection\Compiler;
 
+use Ardenexal\FHIRTools\Component\Serialization\Json\FHIRJsonEncoder;
 use Ardenexal\FHIRTools\Component\Serialization\Context\FHIRSerializationContextFactory;
 use Ardenexal\FHIRTools\Component\Serialization\Context\FHIRSerializationDebugInfo;
 use Ardenexal\FHIRTools\Component\Metadata\FHIRIGTypeRegistry;
@@ -28,7 +29,6 @@ use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
-use Symfony\Component\Serializer\Encoder\JsonEncoder;
 use Symfony\Component\Serializer\Encoder\XmlEncoder;
 use Symfony\Component\Serializer\Serializer;
 
@@ -305,7 +305,7 @@ class FHIRVersionedSerializerPass implements CompilerPassInterface
                     new Reference($backboneXmlId),
                 ],
                 [
-                    new Definition(JsonEncoder::class),
+                    new Definition(FHIRJsonEncoder::class),
                     new Definition(XmlEncoder::class),
                 ],
             ])

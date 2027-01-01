@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ardenexal\FHIRTools\Component\Serialization\Normalizer\Json;
 
+use Ardenexal\FHIRTools\Component\Serialization\Json\FHIRJsonEncoder;
 use Ardenexal\FHIRTools\Component\Serialization\Context\FHIRSerializationContext;
 use Ardenexal\FHIRTools\Component\Serialization\Context\FHIRSerializationDebugInfo;
 use Ardenexal\FHIRTools\Component\Serialization\Exception\FHIRSerializationException;
@@ -301,6 +302,9 @@ class FHIRResourceJsonNormalizer extends AbstractFHIRNormalizer
             $unknownPropertyPolicy = $fhirContext->unknownElementPolicy;
 
             foreach ($data as $elementName => $value) {
+                // A JSON key such as "0" is an integer in a PHP array.
+                $elementName = (string) $elementName;
+
                 // `resourceType` is the JSON type discriminator, already consumed to choose this
                 // class, and no model declares it. Skipping it explicitly matters because the
                 // fall-through is the unknown-property path, which records what it drops.
@@ -375,7 +379,7 @@ class FHIRResourceJsonNormalizer extends AbstractFHIRNormalizer
                             // it opaque, which is exactly the behaviour that held here before.
                             $denormalizedValue[] = $itemClass !== null
                                 ? $denormalizer->denormalize($item, $itemClass, 'json', $context)
-                                : $item;
+                                : FHIRJsonEncoder::withoutMarkers($item);
                         }
                     } elseif (is_array($value) && $phpItemClass !== null && $this->denormalizer !== null) {
                         // assertJsonPropertyShape() above has already refused anything but a JSON

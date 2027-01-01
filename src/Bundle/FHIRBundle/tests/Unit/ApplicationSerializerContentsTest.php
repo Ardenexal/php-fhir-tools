@@ -8,6 +8,7 @@ use Ardenexal\FHIRTools\Bundle\FHIRBundle\DependencyInjection\Compiler\FHIRVersi
 use Ardenexal\FHIRTools\Bundle\FHIRBundle\FHIRBundle;
 use Ardenexal\FHIRTools\Bundle\FHIRBundle\Tests\Fixtures\Serializer\CatchAllNormalizer;
 use Ardenexal\FHIRTools\Component\Models\R4\DataType\Ratio;
+use Ardenexal\FHIRTools\Component\Serialization\Exception\FHIRConformanceViolationException;
 use Ardenexal\FHIRTools\Component\Serialization\FHIRSerializationService;
 use Ardenexal\FHIRTools\Component\Serialization\Normalizer\Json\FHIRComplexTypeJsonNormalizer;
 use PHPUnit\Framework\TestCase;
@@ -126,6 +127,23 @@ final class ApplicationSerializerContentsTest extends TestCase
         self::assertInstanceOf(Ratio::class, $ratio);
         self::assertSame('100', $ratio->numerator?->value);
         self::assertSame('1', $ratio->denominator?->value);
+    }
+
+    /**
+     * The same stack tells `{}` from `[]`, which Symfony's own JSON encoder does not (#279).
+     */
+    public function testTheVersionedSerializationServiceRefusesAnObjectInPlaceOfAList(): void
+    {
+        $container = self::applicationContainer();
+        $container->compile();
+
+        $service = $container->get('fhir.serialization_service.r4');
+        self::assertInstanceOf(FHIRSerializationService::class, $service);
+
+        $this->expectException(FHIRConformanceViolationException::class);
+        $this->expectExceptionMessage('The property extension must be a JSON Array, not an Object (at Patient)');
+
+        $service->deserialize('{"resourceType":"Patient","extension":{}}');
     }
 
     /**

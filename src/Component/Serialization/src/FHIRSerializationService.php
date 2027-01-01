@@ -10,6 +10,7 @@ use Ardenexal\FHIRTools\Component\Serialization\Context\FHIRSerializationDebugIn
 use Ardenexal\FHIRTools\Component\Serialization\Exception\FHIRConformanceViolationException;
 use Ardenexal\FHIRTools\Component\Serialization\Exception\FHIRSerializationException;
 use Ardenexal\FHIRTools\Component\Serialization\Exception\FHIRUnreadableDocumentException;
+use Ardenexal\FHIRTools\Component\Serialization\Json\FHIRJsonEncoder;
 use Ardenexal\FHIRTools\Component\Metadata\Type\FHIRMetadataExtractor;
 use Ardenexal\FHIRTools\Component\Metadata\Type\FHIRSerializedTypeResolver;
 use Ardenexal\FHIRTools\Component\Metadata\Type\FHIRTypeResolverInterface;
@@ -30,7 +31,6 @@ use Ardenexal\FHIRTools\Component\Serialization\Normalizer\Xml\FHIRResourceXmlNo
 use Ardenexal\FHIRTools\Component\Serialization\Xml\XmlDoctypeGuard;
 use Ardenexal\FHIRTools\Component\Serialization\Xml\XmlNamespacePrefixResolver;
 use Seld\JsonLint\JsonParser;
-use Symfony\Component\Serializer\Encoder\JsonEncoder;
 use Symfony\Component\Serializer\Encoder\XmlEncoder;
 use Symfony\Component\Serializer\Serializer;
 use Symfony\Component\Serializer\SerializerInterface;
@@ -117,7 +117,7 @@ class FHIRSerializationService
             new FHIRBackboneElementXmlNormalizer($metadataExtractor, $typeResolver, fhirVersion: $version->value, igTypeRegistry: $registry),
         ];
 
-        $serializer = new Serializer($normalizers, [new JsonEncoder(), new XmlEncoder()]);
+        $serializer = new Serializer($normalizers, [new FHIRJsonEncoder(), new XmlEncoder()]);
 
         return new self($serializer, new FHIRSerializationContextFactory(), new FHIRSerializationDebugInfo('initial', 'json'), $metadataExtractor, $typeResolver);
     }

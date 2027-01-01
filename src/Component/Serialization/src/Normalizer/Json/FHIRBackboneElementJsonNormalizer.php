@@ -82,7 +82,10 @@ class FHIRBackboneElementJsonNormalizer extends AbstractFHIRNormalizer
             $metaMap    = $this->getPropertyMetadataMap($object);
 
             foreach ($data as $elementName => $value) {
-                if (str_starts_with($elementName, '_')) {
+                // A JSON key such as "0" is an integer in a PHP array.
+                $elementName = (string) $elementName;
+
+                if (str_starts_with($elementName, '_') || str_starts_with($elementName, '@')) {
                     continue;
                 }
 
