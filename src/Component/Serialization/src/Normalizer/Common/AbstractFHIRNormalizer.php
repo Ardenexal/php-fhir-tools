@@ -1737,6 +1737,38 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
     }
 
     /**
+     * The occurrences of an XML `<extension>` or `<modifierExtension>` element, each as its decoded map.
+     *
+     * XmlEncoder decodes one occurrence to its own map and two or more to a list of them, so a lone
+     * map is wrapped. An occurrence with nothing in it decodes to a string or to `[]`; it becomes an
+     * empty map, which reads as an empty Extension that validation reports under `ele-1`. Passed on
+     * as a string, it reached the model and validation failed with a `TypeError`.
+     *
+     * An item that is already a model object is a sub-extension a typed complex extension read first.
+     *
+     * @return list<array<mixed>|object>
+     *
+     * @throws FHIRSerializationException when an occurrence holds only text, which the model cannot
+     */
+    protected static function xmlExtensionItems(mixed $value, string $elementName, string $ownerType): array
+    {
+        $occurrences = is_array($value) && $value !== [] && array_is_list($value) ? $value : [$value];
+        $items       = [];
+
+        foreach ($occurrences as $occurrence) {
+            if (self::isEmptyXmlElement($occurrence)) {
+                $items[] = [];
+            } elseif (is_array($occurrence) || is_object($occurrence)) {
+                $items[] = $occurrence;
+            } else {
+                throw FHIRConformanceViolationException::inFormat('xml', sprintf("Text should not be present ('%s') (at %s.%s)", is_scalar($occurrence) ? trim((string) $occurrence) : '', self::shortTypeName($ownerType), $elementName));
+            }
+        }
+
+        return $items;
+    }
+
+    /**
      * The FHIR type name for a generated class, for messages a reader can match against the spec.
      *
      * Reads the class's own structural attribute, so the message says `Composition.subject` rather
@@ -1822,33 +1854,6 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
         }
 
         return $data;
-    }
-
-    /**
-     * @param array<string, mixed> $data
-     *
-     * @return array<string, mixed>
-     */
-    protected function cleanXmlArtifacts(array $data): array
-    {
-        $cleaned = [];
-        foreach ($data as $key => $value) {
-            // @phpstan-ignore-next-line function.alreadyNarrowedType
-            if (!is_string($key)) {
-                $cleaned[$key] = is_array($value) ? $this->cleanXmlArtifacts($value) : $value;
-                continue;
-            }
-
-            $cleanKey = str_starts_with($key, '@') ? substr($key, 1) : $key;
-
-            if ($cleanKey === '#') {
-                continue;
-            }
-
-            $cleaned[$cleanKey] = is_array($value) ? $this->cleanXmlArtifacts($value) : $value;
-        }
-
-        return $cleaned;
     }
 
     // -------------------------------------------------------------------------

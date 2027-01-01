@@ -140,30 +140,27 @@ class FHIRPrimitiveTypeXmlNormalizer extends AbstractFHIRNormalizer
     }
 
     /**
-     * @param array<string, mixed> $data
-     * @param array<string, mixed> $context
+     * @param array<array-key, mixed> $data
+     * @param array<string, mixed>    $context
      */
     private function denormalizeFromXML(array $data, string $type, array $context): mixed
     {
-        $data = $this->cleanXmlArtifacts($data);
-
-        $value      = null;
+        // XmlEncoder prefixes attributes with `@`. A scalar under the bare name is accepted from callers
+        // that build the array themselves; anything else there is a child element called `value`.
+        $value      = $data['@value'] ?? (is_scalar($data['value'] ?? null) ? $data['value'] : null);
+        $id         = $data['@id']    ?? (is_scalar($data['id'] ?? null) ? $data['id'] : null);
         $extensions = null;
 
-        if (isset($data['value'])) {
-            $value = $data['value'];
-        }
-
         if (isset($data['extension'])) {
-            $raw        = $data['extension'];
-            $extensions = (is_array($raw) && !array_is_list($raw)) ? [$raw] : $raw;
+            $fhirType   = $this->findFHIRPrimitiveAttribute($type)->primitiveType ?? $type;
+            $extensions = self::xmlExtensionItems($data['extension'], 'extension', $fhirType);
         }
 
         $instance = $this->createPrimitiveInstance($type, $value, $extensions, 'xml', $context);
 
         // `<given id="g2" value="b"/>`: the element's `id` attribute (#276).
-        if (is_object($instance) && isset($data['id']) && is_string($data['id'])) {
-            self::modelAccessor()->writeValue($instance, 'id', $data['id']);
+        if (is_object($instance) && is_string($id)) {
+            self::modelAccessor()->writeValue($instance, 'id', $id);
         }
 
         return $instance;

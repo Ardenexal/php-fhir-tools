@@ -410,11 +410,8 @@ class FHIRResourceXmlNormalizer extends AbstractFHIRNormalizer
                         && ($propertyMetadata->propertyKind === 'extension' || $propertyMetadata->propertyKind === 'modifierExtension')
                         && $this->denormalizer !== null
                     ) {
-                        $items = $this->unwrapXmlValue($value, 'array');
-                        if (is_array($items) && !array_is_list($items)) {
-                            $items = [$items];
-                        }
-                        $denormalizedValue = $this->denormalizeExtensionArray((array) $items, 'xml', $context);
+                        $items             = self::xmlExtensionItems($this->unwrapXmlValue($value, 'array'), $elementName, $resolvedType);
+                        $denormalizedValue = $this->denormalizeExtensionArray($items, 'xml', $context);
                     } elseif ($phpItemClass !== null && $this->denormalizer !== null) {
                         $items = $this->unwrapXmlValue($value, 'array');
                         if (is_array($items) && !array_is_list($items)) {

@@ -150,10 +150,8 @@ class FHIRComplexTypeXmlNormalizer extends AbstractFHIRNormalizer
         try {
             if (is_a($resolvedType, FHIRComplexExtensionInterface::class, true)
                 && isset($data['extension'])
-                && is_array($data['extension'])
             ) {
-                $raw           = $data['extension'];
-                $items         = !array_is_list($raw) ? [$raw] : $raw;
+                $items         = self::xmlExtensionItems($data['extension'], 'extension', $resolvedType);
                 $subExtensions = $this->denormalizeExtensionArray($items, 'xml', $context);
                 $id            = isset($data['@id']) && is_string($data['@id']) ? $data['@id'] : null;
 
@@ -319,11 +317,10 @@ class FHIRComplexTypeXmlNormalizer extends AbstractFHIRNormalizer
                         $denormalizedValue = $this->denormalizePrimitiveProperty($meta, $resolvedType, $elementName, $value, 'xml', $context, $metaMap);
                     } elseif ($meta !== null && $meta->propertyKind === 'scalar' && $meta->isArray) {
                         $denormalizedValue = $this->denormalizeScalarArrayFromXml($object, $elementName, $meta, $value, $context);
-                    } elseif (is_array($value)
-                        && $meta !== null
+                    } elseif ($meta !== null
                         && ($meta->propertyKind === 'extension' || $meta->propertyKind === 'modifierExtension')
                     ) {
-                        $items             = !array_is_list($value) ? [$value] : $value;
+                        $items             = self::xmlExtensionItems($value, $elementName, $resolvedType);
                         $denormalizedValue = $this->denormalizeExtensionArray($items, 'xml', $context);
                     } elseif (is_string($value) && $meta !== null && self::expectsComplexValue($meta)) {
                         // An element whose content is only character data (`<name>Example Clinic</name>`)
