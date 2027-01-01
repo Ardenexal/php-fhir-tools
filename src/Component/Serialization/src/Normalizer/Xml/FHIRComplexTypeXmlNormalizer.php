@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ardenexal\FHIRTools\Component\Serialization\Normalizer\Xml;
 
+use Ardenexal\FHIRTools\Component\Metadata\UnknownInput;
 use Ardenexal\FHIRTools\Component\Metadata\ChoiceGroupItem;
 use Ardenexal\FHIRTools\Component\Metadata\Contract\FHIRComplexExtensionInterface;
 use Ardenexal\FHIRTools\Component\Metadata\IncompleteComplexExtension;
@@ -158,6 +159,8 @@ class FHIRComplexTypeXmlNormalizer extends AbstractFHIRNormalizer
                 $built = $this->buildComplexExtension($resolvedType, $subExtensions, $id);
 
                 if (!$built instanceof IncompleteComplexExtension) {
+                    $this->handleUnknownBesideSubExtensions($data, UnknownInput::FORMAT_XML, $built, $context);
+
                     return $built;
                 }
 
@@ -292,6 +295,8 @@ class FHIRComplexTypeXmlNormalizer extends AbstractFHIRNormalizer
                 }
 
                 if (!$hasProperty) {
+                    $this->handleUnknownXmlElement($elementName, $value, $object, $context);
+
                     continue;
                 }
 
@@ -453,6 +458,16 @@ class FHIRComplexTypeXmlNormalizer extends AbstractFHIRNormalizer
         } catch (\ReflectionException $e) {
             throw new NotNormalizableValueException(sprintf('Cannot create instance of class "%s": %s', $resolvedType, $e->getMessage()), 0, $e);
         }
+    }
+
+    /**
+     * Handle a child element the class has no property for. Logical models override this.
+     *
+     * @param array<string, mixed> $context
+     */
+    protected function handleUnknownXmlElement(string $elementName, mixed $value, object $object, array $context): void
+    {
+        $this->handleUnknownElement($elementName, $value, UnknownInput::FORMAT_XML, $object, $context);
     }
 
     public function supportsDenormalization(mixed $data, string $type, ?string $format = null, array $context = []): bool

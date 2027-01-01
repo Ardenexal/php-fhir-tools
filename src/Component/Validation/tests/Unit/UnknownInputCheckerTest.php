@@ -7,7 +7,9 @@ namespace Ardenexal\FHIRTools\Component\Validation\Tests\Unit;
 use Ardenexal\FHIRTools\Component\Serialization\FhirVersion;
 use Ardenexal\FHIRTools\Component\Serialization\FHIRSerializationService;
 use Ardenexal\FHIRTools\Component\Validation\FHIRValidationViolation;
+use Ardenexal\FHIRTools\Component\Validation\FHIRValidationServiceBuilder;
 use Ardenexal\FHIRTools\Component\Validation\UnknownInputChecker;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -96,6 +98,137 @@ final class UnknownInputCheckerTest extends TestCase
                 . '<f:mode value="changes"/></f:List>',
             ),
         );
+    }
+
+    /**
+     * Input is reported wherever it was dropped, not only at the top level of a resource.
+     *
+     * Messages and the elements they name are those the reference validator's own JSON and XML parsers
+     * gave for the same documents.
+     *
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function unknownInputBelowTheResource(): iterable
+    {
+        $json = static fn (string $content): string => '{"resourceType":"Patient",' . $content . '}';
+        $xml  = static fn (string $content): string => '<Patient xmlns="http://hl7.org/fhir">' . $content . '</Patient>';
+
+        yield 'JSON data type' => [$json('"name":[{"famly":"x"}]'), 'name[0]', "Unrecognized property 'famly'"];
+        yield 'JSON backbone element' => [$json('"contact":[{"bogus":1}]'), 'contact[0]', "Unrecognized property 'bogus'"];
+        yield 'JSON extension' => [$json('"extension":[{"url":"http://example.org/x","valueBogus":1}]'), 'extension[0]', "Unrecognized property 'valueBogus'"];
+        // #279: an extension has no modifierExtension
+        yield 'JSON modifierExtension on an extension' => [
+            $json('"extension":[{"url":"http://example.org/x","valueString":"y","modifierExtension":["x"]}]'),
+            'extension[0]',
+            "Unrecognized property 'modifierExtension'",
+        ];
+        yield 'JSON typed complex extension' => [
+            $json('"extension":[{"url":"http://hl7.org/fhir/StructureDefinition/patient-animal","bogus":1,"extension":[{"url":"species","valueCodeableConcept":{"text":"dog"}}]}]'),
+            'extension[0]',
+            "Unrecognized property 'bogus'",
+        ];
+        yield 'JSON contained resource' => [$json('"contained":[{"resourceType":"Patient","name":[{"bogus":1}]}]'), 'contained[0].name[0]', "Unrecognized property 'bogus'"];
+        // The `_x` half of a primitive
+        yield 'JSON _x naming nothing' => [$json('"_brithDate":{"id":"a"}'), '', "Unrecognized property '_brithDate'"];
+        yield 'JSON _x naming a complex element' => [$json('"_name":[{"id":"a"}]'), '', "Unrecognized property '_name'"];
+        yield 'JSON inside _x' => [$json('"birthDate":"2000-01-01","_birthDate":{"bogus":1}'), 'birthDate', "Unrecognized property 'bogus'"];
+        yield 'JSON inside a repeating _x' => [$json('"name":[{"given":["a"],"_given":[{"bogus":1}]}]'), 'name[0].given[0]', "Unrecognized property 'bogus'"];
+        yield 'JSON inside the _x of a choice' => [$json('"deceasedDateTime":"2000","_deceasedDateTime":{"bogus":1}'), 'deceased', "Unrecognized property 'bogus'"];
+        // A bare boolean cannot hold a record, so its owner does.
+        yield 'JSON inside the _x of a boolean' => [$json('"active":true,"_active":{"bogus":1}'), '', "Unrecognized property 'bogus'"];
+
+        yield 'XML data type' => [$xml('<name><famly value="x"/></name>'), 'name[0]', "Undefined element 'famly' at /f:Patient/f:name"];
+        yield 'XML backbone element' => [$xml('<contact><bogus value="x"/></contact>'), 'contact[0]', "Undefined element 'bogus' at /f:Patient/f:contact"];
+        yield 'XML extension' => [$xml('<extension url="http://example.org/x"><bogus value="x"/></extension>'), 'extension[0]', "Undefined element 'bogus' at /f:Patient/f:extension"];
+        yield 'XML typed complex extension' => [
+            $xml('<extension url="http://hl7.org/fhir/StructureDefinition/patient-animal"><extension url="species"><valueCodeableConcept><text value="dog"/></valueCodeableConcept></extension><bogus value="x"/></extension>'),
+            'extension[0]',
+            "Undefined element 'bogus' at /f:Patient/f:extension",
+        ];
+        yield 'XML primitive' => [$xml('<birthDate value="2000-01-01"><bogus value="x"/></birthDate>'), 'birthDate', "Undefined element 'bogus' at /f:Patient/f:birthDate"];
+        yield 'XML choice' => [
+            $xml('<extension url="http://example.org/x"><valuePeriod><bogus value="x"/></valuePeriod></extension>'),
+            'extension[0].value',
+            "Undefined element 'bogus' at /f:Patient/f:extension/f:valuePeriod",
+        ];
+        // A code is also a string in the model classes; the path must name the type that was written.
+        yield 'XML choice, narrowest type' => [
+            $xml('<extension url="http://example.org/x"><valueCode value="a"><bogus value="x"/></valueCode></extension>'),
+            'extension[0].value',
+            "Undefined element 'bogus' at /f:Patient/f:extension/f:valueCode",
+        ];
+        yield 'XML contained resource' => [
+            $xml('<contained><Patient><name><bogus value="x"/></name></Patient></contained>'),
+            'contained[0].name[0]',
+            "Undefined element 'bogus' at Patient/f:name",
+        ];
+    }
+
+    #[DataProvider('unknownInputBelowTheResource')]
+    public function testUnknownInputIsReportedBelowTheResource(string $document, string $path, string $message): void
+    {
+        foreach ([FhirVersion::R4, FhirVersion::R5] as $version) {
+            $resource = FHIRSerializationService::createDefault($version)->deserialize($document);
+
+            self::assertIsObject($resource);
+
+            self::assertSame(
+                [[$path, $message]],
+                array_map(
+                    static fn (FHIRValidationViolation $violation): array => [$violation->path, $violation->message],
+                    (new UnknownInputChecker())->check($resource),
+                ),
+            );
+        }
+    }
+
+    /**
+     * Keys that are consumed without a property of their own, or that only a typed class lacks.
+     *
+     * @return iterable<string, array{string}>
+     */
+    public static function inputThatIsKnown(): iterable
+    {
+        yield 'an id and extension on each kind of primitive' => [
+            '{"resourceType":"Patient","id":"a","_id":{"id":"b"},"active":true,"_active":{"id":"c"},"_birthDate":{"extension":[{"url":"http://example.org/x","_url":{"id":"d"},"valueString":"y"}]}}',
+        ];
+        // patient-mothersMaidenName allows only valueString. The type is wrong, the property is not unknown.
+        yield 'a value type the typed extension does not allow' => [
+            '{"resourceType":"Patient","extension":[{"url":"http://hl7.org/fhir/StructureDefinition/patient-mothersMaidenName","valueInteger":1}]}',
+        ];
+        yield 'XML extensions inside a primitive' => [
+            '<Patient xmlns="http://hl7.org/fhir"><birthDate id="a" value="2000-01-01"><!-- c --><extension url="http://example.org/x"><valueCoding><system value="http://example.org/s"/><code value="c"/></valueCoding></extension></birthDate></Patient>',
+        ];
+    }
+
+    #[DataProvider('inputThatIsKnown')]
+    public function testKnownInputIsNotReported(string $document): void
+    {
+        self::assertSame([], $this->messagesFor($document, FhirVersion::R4));
+    }
+
+    /**
+     * An element that holds only unknown input is not empty, so it gets one finding and not `ele-1` too.
+     */
+    #[DataProvider('elementsHoldingOnlyUnknownInput')]
+    public function testAnElementHoldingOnlyUnknownInputIsNotAlsoReportedAsEmpty(string $document, string $message): void
+    {
+        $patient = FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize($document);
+
+        self::assertSame([$message], $this->messages(FHIRValidationServiceBuilder::create()->build()->validate($patient)->errors()));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function elementsHoldingOnlyUnknownInput(): iterable
+    {
+        yield 'data type' => ['{"resourceType":"Patient","name":[{"bogus":1}]}', "Unrecognized property 'bogus'"];
+        yield 'primitive' => ['{"resourceType":"Patient","_birthDate":{"id":"a","bogus":1}}', "Unrecognized property 'bogus'"];
+        yield 'XML data type' => [
+            '<Patient xmlns="http://hl7.org/fhir"><name><bogus value="x"/></name></Patient>',
+            "Undefined element 'bogus' at /f:Patient/f:name",
+        ];
     }
 
     /**

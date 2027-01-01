@@ -1,12 +1,12 @@
 {
-    "errorCount": 1,
+    "errorCount": 2,
     "warningCount": 0,
     "infoCount": 0,
     "java": {
         "errorCount": 2,
         "warningCount": 0,
         "infoCount": 0,
-        "classification": "BELOW",
+        "classification": "EQUAL",
         "warningClassification": "EQUAL",
         "errors": [
             "Unrecognized property 'fhir_comments'",
@@ -16,6 +16,7 @@
     "outcome": {
         "errors": {
             "constraint:UnknownInputChecker": [
+                "(root) — Unrecognized property 'fhir_comments'",
                 "(root) — Unrecognized property 'fhir_comments'"
             ]
         },

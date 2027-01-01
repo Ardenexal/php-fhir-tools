@@ -9,6 +9,8 @@ use Ardenexal\FHIRTools\Component\Metadata\Type\FHIRAttributeReader;
 use Ardenexal\FHIRTools\Component\Metadata\Type\FHIRAttributeReaderInterface;
 use Ardenexal\FHIRTools\Component\Metadata\Type\FHIRModelAccessor;
 use Ardenexal\FHIRTools\Component\Metadata\Type\FHIRModelAccessorInterface;
+use Ardenexal\FHIRTools\Component\Metadata\Type\PropertyMetadataProvider;
+use Ardenexal\FHIRTools\Component\Metadata\Type\PropertyMetadataProviderInterface;
 use Ardenexal\FHIRTools\Component\Metadata\UnknownInput;
 use Ardenexal\FHIRTools\Component\Metadata\UnknownInputRecorder;
 
@@ -27,6 +29,7 @@ final class UnknownInputChecker
     public function __construct(
         private readonly FHIRModelAccessorInterface $models = new FHIRModelAccessor(),
         private readonly FHIRAttributeReaderInterface $attributes = new FHIRAttributeReader(),
+        private readonly PropertyMetadataProviderInterface $properties = new PropertyMetadataProvider(),
     ) {
     }
 
@@ -54,17 +57,18 @@ final class UnknownInputChecker
 
         $visited = [];
 
-        return $this->walk($resource, '', $visited);
+        return $this->walk($resource, '', '/f:' . $this->fhirTypeOf($resource), $visited);
     }
 
     /**
      * @param object           $node    the object to read records off and descend from
      * @param string           $path    root-relative dotted path to $node, '' at the root
+     * @param string           $xmlPath path to $node as the XML wording gives it
      * @param array<int, true> $visited spl_object_id keys of already-visited objects (cycle guard)
      *
      * @return list<FHIRValidationViolation> findings from $node and everything beneath it
      */
-    private function walk(object $node, string $path, array &$visited): array
+    private function walk(object $node, string $path, string $xmlPath, array &$visited): array
     {
         $id = spl_object_id($node);
 
@@ -77,14 +81,14 @@ final class UnknownInputChecker
         $violations = [];
 
         foreach (UnknownInputRecorder::forObject($node) as $unknown) {
-            $violations[] = $this->violation($unknown, $node, $path);
+            $violations[] = $this->violation($unknown, $path, $xmlPath);
         }
 
         foreach ($this->models->initializedPublicValues($node) as $name => $value) {
             $propPath = $path === '' ? $name : $path . '.' . $name;
 
             if (is_object($value)) {
-                $violations = [...$violations, ...$this->walk($value, $propPath, $visited)];
+                $violations = [...$violations, ...$this->walk($value, $propPath, $this->xmlPathOf($node, $name, $value, $xmlPath), $visited)];
 
                 continue;
             }
@@ -95,7 +99,7 @@ final class UnknownInputChecker
 
             foreach ($value as $index => $item) {
                 if (is_object($item)) {
-                    $violations = [...$violations, ...$this->walk($item, sprintf('%s[%s]', $propPath, $index), $visited)];
+                    $violations = [...$violations, ...$this->walk($item, sprintf('%s[%s]', $propPath, $index), $this->xmlPathOf($node, $name, $item, $xmlPath), $visited)];
                 }
             }
         }
@@ -107,20 +111,20 @@ final class UnknownInputChecker
      * Build the finding in the reference validator's wording for the format it was read from.
      *
      * @param UnknownInput $unknown what could not be placed
-     * @param object       $node    the object it was being read into, which names the XML path
-     * @param string       $path    root-relative dotted path to $node, '' at the root
+     * @param string       $path    root-relative dotted path to the object it was being read into
+     * @param string       $xmlPath the same object's path in the XML wording
      *
      * @return FHIRValidationViolation the error, pathed at the element that carried the unknown input
      */
-    private function violation(UnknownInput $unknown, object $node, string $path): FHIRValidationViolation
+    private function violation(UnknownInput $unknown, string $path, string $xmlPath): FHIRValidationViolation
     {
-        // XML carries the owning element and JSON does not, matching the reference validator's two
-        // shapes: `Undefined element 'address' at /f:Organization` against `Unrecognized property
+        // XML carries the path of the owning element and JSON does not, matching the reference validator's
+        // two shapes: `Undefined element 'address' at /f:Organization` against `Unrecognized property
         // 'other'`. The `f:` prefix belongs to that wording, not to the document being read.
         if ($unknown->format === UnknownInput::FORMAT_XML) {
             $message = $this->isForeignNamespace($unknown->propertyName)
                 ? sprintf("Wrong namespace - expected '%s'", self::FHIR_NAMESPACE)
-                : sprintf("Undefined element '%s' at /f:%s", $unknown->propertyName, $this->fhirTypeOf($node));
+                : sprintf("Undefined element '%s' at %s", $unknown->propertyName, $xmlPath);
         } else {
             $message = sprintf("Unrecognized property '%s'", $unknown->propertyName);
         }
@@ -149,6 +153,37 @@ final class UnknownInputChecker
     private function isForeignNamespace(string $propertyName): bool
     {
         return str_contains($propertyName, ':');
+    }
+
+    /**
+     * The path of a child in the reference validator's XML wording, such as `/f:Patient/f:name`.
+     *
+     * It names elements, so a choice is written with its type (`f:valueQuantity`), and it gives no
+     * position in a repeating element. A contained or bundled resource starts a new path at its own
+     * type, with no `/f:` in front: `Device`, then `Device/f:type`.
+     *
+     * @param object $parent     the object that holds the child
+     * @param string $name       the property the child is held in
+     * @param object $child      the child itself
+     * @param string $parentPath the parent's own path in this wording
+     */
+    private function xmlPathOf(object $parent, string $name, object $child, string $parentPath): string
+    {
+        $meta = $this->properties->getPropertyMetadata($parent::class)[$name] ?? null;
+
+        if ($meta?->propertyKind === 'resource') {
+            return $this->fhirTypeOf($child);
+        }
+
+        // The narrowest variant wins: a code is also a string in the model classes.
+        $variant = null;
+        foreach ($meta !== null && $meta->isChoice ? $meta->variants ?? [] : [] as $candidate) {
+            if (is_a($child, $candidate->phpType) && ($variant === null || is_subclass_of($candidate->phpType, $variant->phpType))) {
+                $variant = $candidate;
+            }
+        }
+
+        return $parentPath . '/f:' . ($variant->jsonKey ?? $name);
     }
 
     /**

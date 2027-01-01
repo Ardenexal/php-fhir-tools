@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ardenexal\FHIRTools\Component\Serialization\Normalizer\Json;
 
+use Ardenexal\FHIRTools\Component\Metadata\UnknownInput;
 use Ardenexal\FHIRTools\Component\Metadata\Contract\FHIRComplexExtensionInterface;
 use Ardenexal\FHIRTools\Component\Metadata\IncompleteComplexExtension;
 use Ardenexal\FHIRTools\Component\Metadata\IncompleteComplexExtensionRecorder;
@@ -116,6 +117,8 @@ class FHIRComplexTypeJsonNormalizer extends AbstractFHIRNormalizer
                 $built = $this->buildComplexExtension($resolvedType, $subExtensions, $id);
 
                 if (!$built instanceof IncompleteComplexExtension) {
+                    $this->handleUnknownBesideSubExtensions($data, UnknownInput::FORMAT_JSON, $built, $context);
+
                     return $built;
                 }
 
@@ -217,6 +220,8 @@ class FHIRComplexTypeJsonNormalizer extends AbstractFHIRNormalizer
                     }
 
                     self::modelAccessor()->writeValue($object, $elementName, $denormalizedValue);
+                } else {
+                    $this->handleUnknownElement($elementName, $value, UnknownInput::FORMAT_JSON, $object, $context);
                 }
             }
 

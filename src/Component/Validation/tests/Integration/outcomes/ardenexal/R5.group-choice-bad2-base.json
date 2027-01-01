@@ -1,12 +1,12 @@
 {
-    "errorCount": 1,
+    "errorCount": 2,
     "warningCount": 0,
     "infoCount": 0,
     "java": {
         "errorCount": 2,
         "warningCount": 0,
         "infoCount": 1,
-        "classification": "BELOW",
+        "classification": "EQUAL",
         "warningClassification": "EQUAL",
         "errors": [
             "Group.characteristic.value[x]: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/Group|5.0.0)",
@@ -17,6 +17,9 @@
         "errors": {
             "constraint:NotNull": [
                 "characteristic[0].value — This value should not be null."
+            ],
+            "constraint:UnknownInputChecker": [
+                "characteristic[0] — Unrecognized property 'valueInteger'"
             ]
         },
         "warnings": {}

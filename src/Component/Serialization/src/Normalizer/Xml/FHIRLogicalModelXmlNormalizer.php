@@ -57,6 +57,16 @@ class FHIRLogicalModelXmlNormalizer extends FHIRComplexTypeXmlNormalizer
     private const XSI_TYPE_KEY = '@xsi:type';
 
     /**
+     * Keeps skipping what a CDA class does not declare. Those elements are read in several other ways
+     * (narrative, choice groups, extension namespaces), and the finding's wording is for FHIR only.
+     *
+     * @param array<string, mixed> $context
+     */
+    protected function handleUnknownXmlElement(string $elementName, mixed $value, object $object, array $context): void
+    {
+    }
+
+    /**
      * {@inheritDoc}
      *
      * @param array<string, mixed> $context

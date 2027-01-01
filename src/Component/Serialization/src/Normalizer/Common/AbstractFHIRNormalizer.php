@@ -687,6 +687,58 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
                 $accessor->writeValue($object, $baseName, $currentArray);
             }
         }
+
+        $this->handleUnknownPrimitiveData($object, $data, $metaMap, $context);
+    }
+
+    /**
+     * Handle the parts of a document's `_x` keys that {@see self::applyPrimitiveExtensions()} has no use for.
+     *
+     * JSON puts a primitive's `id` and `extension` under `_x`. A key such as `_brithDate` or `_name`
+     * names no primitive, and anything else inside the object, as in `"_birthDate": {"bogus": 1}`, has
+     * no property on the primitive. Runs last, so that the primitives to record on exist. One that is
+     * still a bare boolean or number cannot carry a record, and its owner does instead.
+     *
+     * @param array<string, mixed>            $data
+     * @param array<string, PropertyMetadata> $metaMap
+     * @param array<string, mixed>            $context
+     */
+    private function handleUnknownPrimitiveData(object $object, array $data, array $metaMap, array $context): void
+    {
+        foreach ($data as $elementName => $elementData) {
+            if (!str_starts_with($elementName, '_')) {
+                continue;
+            }
+
+            $baseName = substr($elementName, 1);
+            $meta     = $metaMap[$baseName] ?? null;
+            $choice   = $meta === null ? $this->findChoicePropertyByKey($metaMap, $baseName, $object::class) : null;
+
+            if ($meta !== null ? !in_array($meta->propertyKind, ['primitive', 'scalar'], true) : $choice === null) {
+                $this->handleUnknownElement($elementName, $elementData, UnknownInput::FORMAT_JSON, $object, $context);
+
+                continue;
+            }
+
+            if (!is_array($elementData)) {
+                continue;
+            }
+
+            $primitive = self::modelAccessor()->readInitializedValue($object, $choice[0] ?? $baseName);
+            $isArray   = $meta !== null && $meta->isArray;
+
+            foreach ($isArray ? $elementData : [$elementData] as $index => $item) {
+                if (!is_array($item) || array_is_list($item)) {
+                    continue;
+                }
+
+                $target = is_array($primitive) ? ($primitive[$index] ?? null) : $primitive;
+
+                foreach (array_diff_key($item, ['id' => true, 'extension' => true]) as $name => $value) {
+                    $this->handleUnknownElement((string) $name, $value, UnknownInput::FORMAT_JSON, is_object($target) ? $target : $object, $context);
+                }
+            }
+        }
     }
 
     /**
@@ -914,6 +966,59 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
         }
 
         return $denormalizedExtensions;
+    }
+
+    /**
+     * Handle input on a data type or backbone element that its class has no property for.
+     *
+     * A `value[x]` that plain Extension has and a typed extension class does not is left alone: FHIR
+     * defines the property, and the extension's own definition is what rules the type out.
+     *
+     * @param array<string, mixed> $context
+     */
+    protected function handleUnknownElement(string $elementName, mixed $value, string $format, object $object, array $context): void
+    {
+        if ($object instanceof FHIRExtensionInterface && $this->isExtensionValueKey(ltrim($elementName, '_'))) {
+            return;
+        }
+
+        // "Preserve" writes to a PHP property of the same name, and only a primitive's `value` has one
+        // here. It holds the element's own value, not a child's.
+        $policy = FHIRSerializationContext::fromSymfonyContext($context)->unknownElementPolicy;
+        $policy = $policy === FHIRSerializationContext::UNKNOWN_POLICY_ERROR ? $policy : FHIRSerializationContext::UNKNOWN_POLICY_IGNORE;
+
+        $this->handleUnknownProperty($elementName, $value, $policy, $format, $object, $elementName);
+    }
+
+    /**
+     * Handle what a typed complex extension was built without.
+     *
+     * Such an extension is built from its sub-extensions alone, so nothing else reads the element.
+     *
+     * @param array<string, mixed> $data    the decoded extension element
+     * @param array<string, mixed> $context
+     */
+    protected function handleUnknownBesideSubExtensions(array $data, string $format, object $built, array $context): void
+    {
+        foreach (array_diff_key($data, ['url' => true, 'id' => true, 'extension' => true]) as $elementName => $value) {
+            if (!in_array($elementName[0] ?? '', ['@', '#', '_'], true)) {
+                $this->handleUnknownElement($elementName, $value, $format, $built, $context);
+            }
+        }
+    }
+
+    /**
+     * Is this one of the `value[x]` keys plain Extension has in this FHIR version?
+     */
+    private function isExtensionValueKey(string $elementName): bool
+    {
+        if (!str_starts_with($elementName, 'value')) {
+            return false;
+        }
+
+        $metaMap = $this->getPropertyMetadataMap($this->instantiateWithDefaults($this->baseExtensionClass));
+
+        return $this->findChoicePropertyByKey($metaMap, $elementName, $this->baseExtensionClass) !== null;
     }
 
     /**

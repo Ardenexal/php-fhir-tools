@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ardenexal\FHIRTools\Component\Serialization\Normalizer\Json;
 
+use Ardenexal\FHIRTools\Component\Metadata\UnknownInput;
 use Ardenexal\FHIRTools\Component\Serialization\Context\FHIRSerializationContext;
 use Ardenexal\FHIRTools\Component\Metadata\FHIRIGTypeRegistry;
 use Ardenexal\FHIRTools\Component\Metadata\Type\FHIRMetadataExtractorInterface;
@@ -146,6 +147,8 @@ class FHIRBackboneElementJsonNormalizer extends AbstractFHIRNormalizer
                     }
 
                     self::modelAccessor()->writeValue($object, $elementName, $denormalizedValue);
+                } else {
+                    $this->handleUnknownElement($elementName, $value, UnknownInput::FORMAT_JSON, $object, $context);
                 }
             }
 

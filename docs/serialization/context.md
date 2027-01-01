@@ -73,8 +73,9 @@ service uses this factory internally; you rarely call it directly.
 
 ## Unknown-element policies
 
-Controls what happens when an element in the payload is not recognised. Default is
-`UNKNOWN_POLICY_IGNORE`.
+Controls what happens when an element in the payload is not recognised, at any depth. Default is
+`UNKNOWN_POLICY_IGNORE`. Validation reports the element whatever the policy. CDA documents are
+always read as `UNKNOWN_POLICY_IGNORE`.
 
 | Policy | Constant | Behavior |
 |--------|----------|----------|
