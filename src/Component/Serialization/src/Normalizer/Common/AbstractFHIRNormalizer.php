@@ -1856,33 +1856,6 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
         return $data;
     }
 
-    /**
-     * @param array<string, mixed> $data
-     *
-     * @return array<string, mixed>
-     */
-    protected function cleanXmlArtifacts(array $data): array
-    {
-        $cleaned = [];
-        foreach ($data as $key => $value) {
-            // @phpstan-ignore-next-line function.alreadyNarrowedType
-            if (!is_string($key)) {
-                $cleaned[$key] = is_array($value) ? $this->cleanXmlArtifacts($value) : $value;
-                continue;
-            }
-
-            $cleanKey = str_starts_with($key, '@') ? substr($key, 1) : $key;
-
-            if ($cleanKey === '#') {
-                continue;
-            }
-
-            $cleaned[$cleanKey] = is_array($value) ? $this->cleanXmlArtifacts($value) : $value;
-        }
-
-        return $cleaned;
-    }
-
     // -------------------------------------------------------------------------
     // Metadata helpers
     // -------------------------------------------------------------------------

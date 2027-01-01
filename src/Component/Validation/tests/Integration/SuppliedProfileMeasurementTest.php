@@ -42,7 +42,6 @@ final class SuppliedProfileMeasurementTest extends TestCase
         'R4' => [
             'bundle-invariant',
             'contained-invariant',
-            'ext-ctxt-bad-active',
             'extb-ctxt-good',
             'patient-min-pattern [profile]',
             'patient-min-pattern1 [profile]',
