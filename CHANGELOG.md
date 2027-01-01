@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [FHIRPath] A number now compares with a quantity as one with the unit `'1'`, so `1 = 1 '1'` is true instead of empty. A quantity compared with anything else that is not a quantity is false, where it used to be empty
 - [FHIRPath] A string no longer equals a decimal: `'1' = 1.0` was true, although `'1' = 1` was false. If your raw arrays hold decimals as strings, compare them with `toDecimal()`
 - [FHIRPath] Close values are no longer taken as equal: `0.001 'g' = 1.0005 'mg'` and two instants less than a millisecond apart are now false
+- **[Serialization] The JSON reader refuses more invalid documents with `FHIRConformanceViolationException`.** Each case is invalid FHIR. Most already failed with an unclear error; the ones that loaded are the items of `extension`, `modifierExtension` and `contained`, and a primitive's `extension`, described under Fixed (#279)
 
 ### Fixed
 - **[FHIRPath] Codes that begin like a date, such as the LOINC codes `8480-6` and `8462-4`, now compare as text.** `code = '8480-6'` used to return empty and `~` returned false, so `coding.where(code = '8480-6')` found nothing. Any string starting with four digits and a hyphen, or with `T` and two digits, was affected
@@ -29,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [FHIRPath] Decimals on a model now compare as numbers. Read from XML, `1.50` did not equal `1.5`, and comparing `1E3` with a decimal literal failed with a PHP `ValueError`
 - [FHIRPath] A `time` on a model now equals the time literal it matches, such as `value = @T10:00:00`, which was always false
 - [FHIRPath] The rest of an expression after `conformsTo()` now reads the right node when the validator callback evaluates FHIRPath with the same service. `conformsTo('…') and name.exists()` used to look for `name` on the last node the callback evaluated
+- **[Serialization] JSON with a malformed `extension` no longer makes validation fail with a PHP `TypeError`.** The reader now refuses a list item that is not an object, such as `"extension": ["x"]`, with "The property extension must be an Object, not a Primitive property (at Patient.extension[0])". It also refuses a primitive's `extension` that is not an array, such as `"_birthDate": {"extension": {...}}`, which was read as a list of the object's values. Both used to load (#279)
+- [Serialization] A bare value, `null` or array where any other complex element belongs, such as `"maritalStatus": "x"` or `"identifier": ["x"]`, is now refused with the same message. It used to fail with "no supporting normalizer found" or a PHP error. In `modifierExtension` and `contained` it loaded without a finding (#279)
 
 ## [0.8.1] - 2026-12-04
 

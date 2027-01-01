@@ -105,9 +105,10 @@ class FHIRComplexTypeJsonNormalizer extends AbstractFHIRNormalizer
                 && isset($data['extension'])
                 && is_array($data['extension'])
             ) {
-                // This read runs before the property loop and its shape guard, and iterating a JSON
-                // object would read its values as sub-extensions (#269). Refuse it here instead.
-                self::assertRepeatingElementIsArray('extension', $data['extension'], $resolvedType);
+                // This read runs before the property loop and its shape guard. Iterating a JSON object
+                // would read its values as sub-extensions (#269), and a bare item has no url to read
+                // (#279). Refuse both here instead.
+                self::assertExtensionListShape($data['extension'], $resolvedType);
 
                 $subExtensions = $this->denormalizeExtensionArray($data['extension'], 'json', $context);
                 $id            = isset($data['id']) && is_string($data['id']) ? $data['id'] : null;
