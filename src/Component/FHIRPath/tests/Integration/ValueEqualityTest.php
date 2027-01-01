@@ -323,6 +323,28 @@ final class ValueEqualityTest extends TestCase
         self::assertSame($expected, (new FHIRPathService())->evaluate($expression, $model)->toArray());
     }
 
+    /**
+     * The generated models of each version describe their choice elements themselves.
+     *
+     * @return iterable<string, array{FhirVersion, string, string}>
+     */
+    public static function choiceElementsByVersion(): iterable
+    {
+        foreach ([FhirVersion::R4, FhirVersion::R4B, FhirVersion::R5] as $version) {
+            yield "answer in {$version->name}" => [$version, '{"resourceType": "QuestionnaireResponse", "status": "completed", "item": [{"linkId": "1", "answer": [{"valueDecimal": 10}]}]}', 'item.answer.value'];
+            yield "extension in {$version->name}" => [$version, '{"resourceType": "Patient", "extension": [{"url": "urn:x", "valueDecimal": 10}]}', 'extension.value'];
+            yield "parameter in {$version->name}" => [$version, '{"resourceType": "Parameters", "parameter": [{"name": "x", "valueDecimal": 10}]}', 'parameter.value'];
+        }
+    }
+
+    #[DataProvider('choiceElementsByVersion')]
+    public function testAWholeNumberDecimalIsADecimalInEveryVersion(FhirVersion $version, string $json, string $path): void
+    {
+        $model = FHIRSerializationService::createDefault($version)->deserialize($json);
+
+        self::assertSame([true], (new FHIRPathService())->evaluate("{$path} = 10.0 and {$path} is decimal", $model)->toArray());
+    }
+
     public function testObjectsOfDifferentPhpClassesAreNotEqual(): void
     {
         $values = ['x' => [
