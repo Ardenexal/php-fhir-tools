@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ardenexal\FHIRTools\Component\FHIRPath\Evaluator;
 
 use Ardenexal\FHIRTools\Component\FHIRPath\Exception\EvaluationException;
+use Ardenexal\FHIRTools\Component\FHIRPath\Type\DecimalNotation;
 use Ardenexal\FHIRTools\Component\FHIRPath\Type\FHIRPathDecimal;
 use Ardenexal\FHIRTools\Component\FHIRPath\Type\FHIRPathTemporalTypeInterface;
 use Ardenexal\FHIRTools\Component\Metadata\Ucum\UcumConverter;
@@ -23,6 +24,9 @@ final class ComparisonService
     private const UCUM_SYSTEM_URL = 'http://unitsofmeasure.org';
 
     private const FLOAT_TOLERANCE = 1.0E-9;
+
+    /** Below this, what is left of subtracting two equal quantities counts as zero. */
+    private const ZERO_TOLERANCE = 1.0E-15;
 
     private const YEAR_MONTH_CONVERSION = [
         'year'   => 12.0,
@@ -76,10 +80,24 @@ final class ComparisonService
         'milliseconds' => 'ms',
     ];
 
+    private readonly ItemEquality $itemEquality;
+
+    /** @var array<class-string, bool> Whether a model class is a FHIR Quantity, or a type derived from it. */
+    private array $quantityClasses = [];
+
     public function __construct(
         private readonly FHIRPathEvaluator $evaluator,
         private readonly UcumConverter $ucum = new UcumConverter(),
     ) {
+        $this->itemEquality = new ItemEquality($evaluator, $this);
+    }
+
+    /**
+     * What `=` means for two items, for every operation the specification defines by it.
+     */
+    public function getItemEquality(): ItemEquality
+    {
+        return $this->itemEquality;
     }
 
     /**
@@ -110,6 +128,75 @@ final class ComparisonService
         [$quantity] = $this->extractQuantity($value);
 
         return $quantity;
+    }
+
+    /**
+     * The value as a System.Quantity, or null when it is not one.
+     *
+     * FHIR maps a Quantity to System.Quantity only when it has a UCUM code. A Quantity without one is an
+     * ordinary complex value, and so is one with a comparator: `<10 mg` is not `10 mg`, and
+     * System.Quantity cannot say so.
+     *
+     * @return array{value: float, code: string, unit: string, system: string|null}|null
+     */
+    public function comparableQuantity(mixed $value): ?array
+    {
+        if (is_array($value)) {
+            return isset($value['comparator']) ? null : $this->tryExtractQuantity($value);
+        }
+
+        if (!is_object($value)) {
+            return null;
+        }
+
+        // A model says what it is. Identifier and ContactPoint have a value and a system as well.
+        $class = $value::class;
+        if (!($this->quantityClasses[$class] ??= $this->evaluator->fhirTypeOf($value) === null || $this->evaluator->getTypeResolver()->isOfType($value, 'Quantity'))) {
+            return null;
+        }
+
+        return $this->readObjectProperty($value, 'comparator') === null ? $this->tryExtractQuantity($value) : null;
+    }
+
+    /**
+     * A number as the quantity it implicitly converts to, which has the unit '1'.
+     *
+     * @return array{value: float, code: string, unit: string, system: string|null}|null
+     */
+    public static function numberAsQuantity(mixed $number): ?array
+    {
+        $text = self::numericText($number);
+
+        return $text === null ? null : ['value' => (float) $text, 'code' => '1', 'unit' => '1', 'system' => null];
+    }
+
+    /**
+     * Whether two quantities are equal once converted to a common unit, or null when they have none.
+     *
+     * @param array{value: float, code: string, unit: string, system: string|null} $left
+     * @param array{value: float, code: string, unit: string, system: string|null} $right
+     */
+    public function quantitiesEqual(array $left, array $right): ?bool
+    {
+        return $this->compareQuantityValues($left, $right) === null
+            ? null
+            : $this->canonicalQuantity($left) === $this->canonicalQuantity($right);
+    }
+
+    /**
+     * The unit a quantity converts to and its value there, the same text for equal quantities.
+     *
+     * Twelve significant digits leave out the error that converting a float adds.
+     *
+     * @param array{value: float, code: string, unit: string, system: string|null} $quantity
+     */
+    public function canonicalQuantity(array $quantity): string
+    {
+        $code      = self::CALENDAR_TO_UCUM[$quantity['code']]      ?? $quantity['code'];
+        $converted = $this->ucum->toBase($code, $quantity['value']) ?? ['base' => $code, 'value' => $quantity['value']];
+        $value     = abs($converted['value']) < self::ZERO_TOLERANCE ? 0.0 : $converted['value'];
+
+        return sprintf('%.11e %s', $value, $converted['base']);
     }
 
     /**
@@ -152,7 +239,9 @@ final class ComparisonService
         $rightItems = $right->toArray();
 
         // Compare collections
-        $areEqual = $this->collectionsEqual($leftItems, $rightItems, $useEquivalence);
+        $areEqual = $useEquivalence
+            ? $this->collectionsEquivalent($leftItems, $rightItems)
+            : $this->itemEquality->listsEqual($leftItems, $rightItems);
 
         // Handle incomparable case (null result from precision mismatch)
         if ($areEqual === null) {
@@ -212,14 +301,7 @@ final class ComparisonService
                 return Collection::empty();
             }
 
-            // Both strings are guaranteed numeric at this point
-            assert(is_numeric($leftStr) && is_numeric($rightStr));
-
-            $maxPrec = max(
-                ($dotPos = strpos($leftStr, '.'))  !== false ? strlen($leftStr)  - $dotPos - 1 : 0,
-                ($dotPos = strpos($rightStr, '.')) !== false ? strlen($rightStr) - $dotPos - 1 : 0,
-            );
-            $cmp = bccomp($leftStr, $rightStr, $maxPrec + 2);
+            $cmp = self::compareDecimals($leftStr, $rightStr);
 
             return Collection::single($operation($cmp, 0));
         }
@@ -334,59 +416,24 @@ final class ComparisonService
     }
 
     /**
-     * Compare two collections for equality or equivalence.
-     *
-     * Per the FHIRPath spec:
-     * - Equality (`=`): positional comparison — each item at index i in the left
-     *   collection must equal the item at index i in the right collection.
-     * - Equivalence (`~`): set-based matching (order-independent) with type-normalising
-     *   equality (e.g. Integer 1 ~ Decimal 1.0) and duplicate-removal before comparison.
+     * Compare two collections for equivalence (`~`): order-independent matching, after removing
+     * equivalent duplicates, so Integer 1 matches Decimal 1.0.
      *
      * @param array<mixed> $left
      * @param array<mixed> $right
      *
-     * @return bool|null True if equal/equivalent, false if not, null if incomparable
+     * @return bool|null True if equivalent, false if not, null if incomparable
      */
-    private function collectionsEqual(array $left, array $right, bool $useEquivalence): ?bool
+    private function collectionsEquivalent(array $left, array $right): ?bool
     {
-        // In equivalence mode, normalize collections by removing equivalent duplicates
-        if ($useEquivalence) {
-            $left  = $this->normalizeCollectionEquivalence($left);
-            $right = $this->normalizeCollectionEquivalence($right);
-        }
+        $left  = $this->normalizeCollectionEquivalence($left);
+        $right = $this->normalizeCollectionEquivalence($right);
 
-        // Different sizes cannot be equal
+        // Different sizes cannot be equivalent
         if (count($left) !== count($right)) {
             return false;
         }
 
-        // Empty collections are equal
-        if (count($left) === 0) {
-            return true;
-        }
-
-        if (!$useEquivalence) {
-            // Equality (=): positional comparison — items must match at the same index
-            $leftValues  = array_values($left);
-            $rightValues = array_values($right);
-            $itemCount   = count($leftValues);
-
-            for ($i = 0; $i < $itemCount; ++$i) {
-                $isEqual = $this->valuesEqual($leftValues[$i], $rightValues[$i], false);
-
-                if ($isEqual === null) {
-                    return null;
-                }
-
-                if (!$isEqual) {
-                    return false;
-                }
-            }
-
-            return true;
-        }
-
-        // Equivalence (~): set-based matching (order-independent).
         // Track which right items have been matched to prevent double-matching.
         $matchedIndices = [];
 
@@ -398,7 +445,7 @@ final class ComparisonService
                     continue;
                 }
 
-                $isEqual = $this->valuesEqual($leftItem, $rightItem, true);
+                $isEqual = $this->valuesEquivalent($leftItem, $rightItem);
 
                 if ($isEqual === null) {
                     return null;
@@ -437,7 +484,7 @@ final class ComparisonService
             $isDuplicate = false;
 
             foreach ($normalized as $existing) {
-                $isEqual = $this->valuesEqual($item, $existing, true);
+                $isEqual = $this->valuesEquivalent($item, $existing);
 
                 // If equivalent, it's a duplicate
                 if ($isEqual === true) {
@@ -455,11 +502,11 @@ final class ComparisonService
     }
 
     /**
-     * Compare two values for equality.
+     * Compare two values for equivalence.
      *
-     * @return bool|null True if equal, false if not equal, null if incomparable (different precisions)
+     * @return bool|null True if equivalent, false if not, null if incomparable
      */
-    private function valuesEqual(mixed $a, mixed $b, bool $useEquivalence): ?bool
+    private function valuesEquivalent(mixed $a, mixed $b): ?bool
     {
         // Normalize FHIR primitives and enums to PHP scalars
         $a = $this->evaluator->normalizeValue($a);
@@ -474,109 +521,118 @@ final class ComparisonService
             $b = $b->getValue();
         }
 
-        // FHIRPathDecimal comparison: use bccomp for precision-safe equality
-        $aIsDecimal = $a instanceof FHIRPathDecimal;
-        $bIsDecimal = $b instanceof FHIRPathDecimal;
-
-        if ($aIsDecimal || $bIsDecimal) {
-            $aStr = $aIsDecimal ? $a->value : (is_numeric($a) ? (string) $a : null);
-            $bStr = $bIsDecimal ? $b->value : (is_numeric($b) ? (string) $b : null);
-
-            if ($aStr === null || $bStr === null) {
-                return false;
-            }
-
-            // Both strings are guaranteed numeric at this point
-            assert(is_numeric($aStr) && is_numeric($bStr));
-
-            if ($useEquivalence) {
-                // Equivalence: round both values to the least-precise operand's scale.
-                // bcadd with a lower scale truncates; we need half-up rounding instead.
-                $precA   = ($dotPos = strpos($aStr, '.')) !== false ? strlen($aStr) - $dotPos - 1 : 0;
-                $precB   = ($dotPos = strpos($bStr, '.')) !== false ? strlen($bStr) - $dotPos - 1 : 0;
-                $minPrec = min($precA, $precB);
-
-                return bccomp(
-                    $this->bcRoundHalfUp($aStr, $minPrec),
-                    $this->bcRoundHalfUp($bStr, $minPrec),
-                    $minPrec,
-                ) === 0;
-            }
-
-            // Equality: compare at max precision
-            $maxPrec = max(
-                ($dotPos = strpos($aStr, '.')) !== false ? strlen($aStr) - $dotPos - 1 : 0,
-                ($dotPos = strpos($bStr, '.')) !== false ? strlen($bStr) - $dotPos - 1 : 0,
-            );
-
-            return bccomp($aStr, $bStr, $maxPrec + 2) === 0;
+        // A number compares with a quantity as one with the unit '1'
+        $leftQuantity  = $this->comparableQuantity($a);
+        $rightQuantity = $this->comparableQuantity($b);
+        if ($leftQuantity === null xor $rightQuantity === null) {
+            $leftQuantity  ??= is_string($a) ? null : self::numberAsQuantity($a);
+            $rightQuantity ??= is_string($b) ? null : self::numberAsQuantity($b);
         }
 
-        [$leftQuantity, $leftIsQuantity]   = $this->extractQuantity($a);
-        [$rightQuantity, $rightIsQuantity] = $this->extractQuantity($b);
-
-        if ($leftIsQuantity || $rightIsQuantity) {
-            if (!$leftIsQuantity || !$rightIsQuantity || $leftQuantity === null || $rightQuantity === null) {
-                return null;
-            }
-
+        if ($leftQuantity !== null && $rightQuantity !== null) {
             $comparison = $this->compareQuantityValues($leftQuantity, $rightQuantity);
             if ($comparison === null) {
                 return null;
             }
 
-            // For equivalence (~), use relative tolerance (~10% per FHIRPath spec)
-            // For equality (=), use strict absolute tolerance
-            if ($useEquivalence) {
-                $leftValue  = $leftQuantity['value'];
-                $rightValue = $rightQuantity['value'];
-                $maxValue   = max(abs($leftValue), abs($rightValue));
+            // Relative tolerance (~10% per FHIRPath spec), or absolute tolerance around zero
+            $maxValue = max(abs($leftQuantity['value']), abs($rightQuantity['value']));
 
-                // Use 10% relative tolerance, or absolute tolerance for very small values
-                if ($maxValue > 0.0) {
-                    return abs($comparison) <= ($maxValue * 0.10);
-                }
+            return abs($comparison) <= ($maxValue > 0.0 ? $maxValue * 0.10 : self::FLOAT_TOLERANCE);
+        }
 
-                return abs($comparison) <= self::FLOAT_TOLERANCE;
+        if ($leftQuantity !== null xor $rightQuantity !== null) {
+            return false;
+        }
+
+        if ($a instanceof FHIRPathDecimal || $b instanceof FHIRPathDecimal) {
+            $aStr = self::numericText($a);
+            $bStr = self::numericText($b);
+
+            if ($aStr === null || $bStr === null) {
+                return false;
             }
 
-            return abs($comparison) <= self::FLOAT_TOLERANCE;
+            // Round both values to the least-precise operand's scale.
+            // bcadd with a lower scale truncates; we need half-up rounding instead.
+            $minPrec = min(self::fractionDigits($aStr), self::fractionDigits($bStr));
+
+            return bccomp($this->bcRoundHalfUp($aStr, $minPrec), $this->bcRoundHalfUp($bStr, $minPrec), $minPrec) === 0;
         }
 
         // DateTime precision-aware comparison
-        if ($this->isDateTimeString($a) && $this->isDateTimeString($b)) {
-            return $this->compareDateTimeEquality($a, $b, $useEquivalence);
+        if (is_string($a) && is_string($b) && $this->isDateTimeString($a) && $this->isDateTimeString($b)) {
+            return $this->compareDateTimeEquality($a, $b, true);
         }
 
-        // For equivalence mode: apply type normalization
-        if ($useEquivalence) {
-            // String equivalence: case-insensitive per FHIRPath spec
-            if (is_string($a) && is_string($b)) {
-                return strcasecmp($a, $b) === 0;
-            }
-
-            // Numeric equivalence: 1 ~ 1.0 should be true
-            if (is_numeric($a) && is_numeric($b)) {
-                // Use loose comparison for numeric values
-                return $a == $b;
-            }
-
-            // For other types, use loose comparison
-            return $a == $b;
+        // String equivalence: case-insensitive per FHIRPath spec
+        if (is_string($a) && is_string($b)) {
+            return strcasecmp($a, $b) === 0;
         }
 
-        // For equality mode: strict type-preserving comparison with implicit numeric promotion.
-        // FHIRPath spec: Integer is implicitly convertible to Decimal for comparisons,
-        // so float(1.0) = int(1) must return true.
-        if (is_float($a) && is_int($b)) {
-            return $a === (float) $b;
+        // PHP would convert an object to a number to compare the two
+        if (is_scalar($a) xor is_scalar($b)) {
+            return false;
         }
 
-        if (is_int($a) && is_float($b)) {
-            return (float) $a === $b;
+        // Loose comparison for the rest, so that 1 ~ 1.0
+        return $a == $b;
+    }
+
+    /**
+     * Whether two values are the same number, whatever their trailing zeros or notation. A value that is
+     * not a number equals none.
+     */
+    public static function numbersEqual(mixed $a, mixed $b): bool
+    {
+        $a = self::numericText($a);
+        $b = self::numericText($b);
+
+        return $a !== null && $b !== null && self::compareDecimals($a, $b) === 0;
+    }
+
+    private static function compareDecimals(string $a, string $b): int
+    {
+        $a = self::plainDecimal($a);
+        $b = self::plainDecimal($b);
+
+        return bccomp($a, $b, max(self::fractionDigits($a), self::fractionDigits($b)));
+    }
+
+    /**
+     * A number's text in the plain notation bcmath reads, or null when the value is not a number.
+     *
+     * @return numeric-string|null
+     */
+    private static function numericText(mixed $value): ?string
+    {
+        return match (true) {
+            $value instanceof FHIRPathDecimal       => self::plainDecimal($value->value),
+            is_int($value), is_float($value)        => self::plainDecimal((string) $value),
+            is_string($value) && is_numeric($value) => self::plainDecimal($value),
+            default                                 => null,
+        };
+    }
+
+    /**
+     * @return numeric-string
+     */
+    private static function plainDecimal(string $number): string
+    {
+        $plain = DecimalNotation::plain(trim($number));
+
+        if (!is_numeric($plain)) {
+            throw new EvaluationException(sprintf("'%s' is not a decimal number", $number));
         }
 
-        return $a === $b;
+        return $plain;
+    }
+
+    private static function fractionDigits(string $decimal): int
+    {
+        $point = strpos($decimal, '.');
+
+        return $point === false ? 0 : strlen($decimal) - $point - 1;
     }
 
     /**
@@ -620,7 +676,7 @@ final class ComparisonService
      *
      * @return bool|null true=equal, false=not equal, null=incomparable
      */
-    private function compareDateTimeEquality(string $a, string $b, bool $useEquivalence): ?bool
+    public function compareDateTimeEquality(string $a, string $b, bool $useEquivalence): ?bool
     {
         // Normalize zero-only fractional seconds before precision check
         $aNorm = $this->normalizeDateTimeString($a);
@@ -691,14 +747,14 @@ final class ComparisonService
 
         if ($aHasTz) {
             // Both have timezone: normalize to UTC for comparison
-            $aUtc = $this->toUtcTimestamp($aNorm);
-            $bUtc = $this->toUtcTimestamp($bNorm);
+            $aUtc = $this->utcMicroseconds($aNorm);
+            $bUtc = $this->utcMicroseconds($bNorm);
 
             if ($aUtc === null || $bUtc === null) {
                 return $useEquivalence ? false : null;
             }
 
-            return abs($aUtc - $bUtc) < 0.001;
+            return $aUtc === $bUtc;
         }
 
         // Same precision, no timezone: compare normalized strings
@@ -721,6 +777,20 @@ final class ComparisonService
     private function hasTimeComponent(string $value): bool
     {
         return str_contains($value, 'T');
+    }
+
+    /**
+     * A date and time with a timezone as microseconds since the Unix epoch, or null when it is not one.
+     */
+    private function utcMicroseconds(string $value): ?int
+    {
+        try {
+            $dateTime = new \DateTimeImmutable(ltrim($value, '@'));
+        } catch (\Exception) {
+            return null;
+        }
+
+        return $dateTime->getTimestamp() * 1_000_000 + (int) $dateTime->format('u');
     }
 
     /**

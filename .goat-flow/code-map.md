@@ -43,7 +43,7 @@
 │       │   └── src/
 │       │       ├── Parser/                   = FHIRPathLexer, FHIRPathParser, Token, TokenType
 │       │       ├── Expression/               = AST nodes (BinaryOperatorNode, FunctionCallNode, etc.)
-│       │       ├── Evaluator/                = FHIRPathEvaluator, EvaluationContext, Collection, ComparisonService
+│       │       ├── Evaluator/                = FHIRPathEvaluator, EvaluationContext, Collection, ComparisonService, ItemEquality
 │       │       ├── Function/                 = ~100 FHIRPath functions (one class each) + FunctionRegistry
 │       │       ├── Type/                     = FHIRPathDate, FHIRPathDateTime, FHIRPathTime, FHIRPathDecimal, TypeInfo
 │       │       ├── Cache/                    = InMemoryExpressionCache
