@@ -152,6 +152,9 @@ class FHIRComplexTypeJsonNormalizer extends AbstractFHIRNormalizer
             $metaMap = $this->getPropertyMetadataMap($object);
 
             foreach ($data as $elementName => $value) {
+                // A JSON key such as "0" is an integer in a PHP array.
+                $elementName = (string) $elementName;
+
                 // JSON: skip underscore-prefixed (handled in applyPrimitiveExtensions)
                 if (str_starts_with($elementName, '_')) {
                     continue;

@@ -12,6 +12,7 @@ use Ardenexal\FHIRTools\Component\Models\Primitive\FHIRDate;
 use Ardenexal\FHIRTools\Component\Models\Primitive\FHIRDateTime;
 use Ardenexal\FHIRTools\Component\Models\Primitive\FHIRInstant;
 use Ardenexal\FHIRTools\Component\Models\Primitive\FHIRTime;
+use Ardenexal\FHIRTools\Component\Serialization\Json\FHIRJsonEncoder;
 use Ardenexal\FHIRTools\Component\Serialization\Context\FHIRSerializationContext;
 use Ardenexal\FHIRTools\Component\Serialization\Exception\FHIRConformanceViolationException;
 use Ardenexal\FHIRTools\Component\Serialization\Exception\FHIRSerializationException;
@@ -580,6 +581,8 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
         $accessor = self::modelAccessor();
 
         foreach ($data as $elementName => $extData) {
+            $elementName = (string) $elementName;
+
             if (!str_starts_with($elementName, '_')) {
                 continue;
             }
@@ -706,6 +709,8 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
     private function handleUnknownPrimitiveData(object $object, array $data, array $metaMap, array $context): void
     {
         foreach ($data as $elementName => $elementData) {
+            $elementName = (string) $elementName;
+
             if (!str_starts_with($elementName, '_')) {
                 continue;
             }
@@ -734,7 +739,7 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
 
                 $target = is_array($primitive) ? ($primitive[$index] ?? null) : $primitive;
 
-                foreach (array_diff_key($item, ['id' => true, 'extension' => true]) as $name => $value) {
+                foreach (array_diff_key($item, ['id' => true, 'extension' => true, FHIRJsonEncoder::OBJECT_MARKER => true]) as $name => $value) {
                     $this->handleUnknownElement((string) $name, $value, UnknownInput::FORMAT_JSON, is_object($target) ? $target : $object, $context);
                 }
             }
@@ -1001,6 +1006,8 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
     protected function handleUnknownBesideSubExtensions(array $data, string $format, object $built, array $context): void
     {
         foreach (array_diff_key($data, ['url' => true, 'id' => true, 'extension' => true]) as $elementName => $value) {
+            $elementName = (string) $elementName;
+
             if (!in_array($elementName[0] ?? '', ['@', '#', '_'], true)) {
                 $this->handleUnknownElement($elementName, $value, $format, $built, $context);
             }
@@ -1685,8 +1692,8 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
             return;
         }
 
-        // `json_decode(..., true)` gives a JSON array as a list and a JSON object as a map. `{}`
-        // and `[]` both decode to an empty list, so an empty value is described as an Array.
+        // `json_decode(..., true)` gives a JSON array as a list and a JSON object as a map. An object
+        // it would give as a list, such as `{}`, carries FHIRJsonEncoder's marker and so is a map too.
         $found = array_is_list($value) ? 'an Array' : 'an Object';
 
         throw FHIRConformanceViolationException::inFormat('json', sprintf('The property %s must be a simple value, not %s (at %s)', $elementName, $found, self::shortTypeName($ownerType)));
@@ -1778,8 +1785,8 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
      * Array" instead, which names the wrong shape, so the wording for a single element is used there
      * too, with the item's index.
      *
-     * Two values pass that are not JSON objects as decoded. `[]` is also what `{}` decodes to, and
-     * validation reports an empty element under `ele-1`. A model object is a sub-extension that a
+     * Two values pass that are not JSON objects as decoded. `[]` is also what `{}` decodes to without
+     * FHIRJsonEncoder, and validation reports an empty element under `ele-1`. A model object is a sub-extension that a
      * typed complex extension already read and hands back to the generic read.
      *
      * @param int|string|null $index the item's position when the element repeats, null when it does not
