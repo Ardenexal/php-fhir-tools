@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ardenexal\FHIRTools\Component\Serialization\Normalizer\Xml;
 
+use Ardenexal\FHIRTools\Component\Metadata\UnknownInput;
 use Ardenexal\FHIRTools\Component\Metadata\Contract\FHIRTemporalValue;
 use Ardenexal\FHIRTools\Component\Metadata\FHIRIGTypeRegistry;
 use Ardenexal\FHIRTools\Component\Metadata\Type\FHIRMetadataExtractorInterface;
@@ -161,6 +162,22 @@ class FHIRPrimitiveTypeXmlNormalizer extends AbstractFHIRNormalizer
         // `<given id="g2" value="b"/>`: the element's `id` attribute (#276).
         if (is_object($instance) && is_string($id)) {
             self::modelAccessor()->writeValue($instance, 'id', $id);
+        }
+
+        if (is_object($instance)) {
+            foreach ($data as $elementName => $elementValue) {
+                // `extension` is a primitive's only child element. A numbered key is the same element
+                // written again where only one belongs, not a child of it.
+                $isKnown = !is_string($elementName)
+                    || $elementName === 'extension'
+                    || str_starts_with($elementName, '@')
+                    || str_starts_with($elementName, '#')
+                    || (is_scalar($elementValue) && in_array($elementName, ['value', 'id'], true));
+
+                if (!$isKnown) {
+                    $this->handleUnknownElement($elementName, $elementValue, UnknownInput::FORMAT_XML, $instance, $context);
+                }
+            }
         }
 
         return $instance;

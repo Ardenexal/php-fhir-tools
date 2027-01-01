@@ -1,12 +1,12 @@
 {
-    "errorCount": 1,
+    "errorCount": 2,
     "warningCount": 0,
     "infoCount": 0,
     "java": {
         "errorCount": 2,
         "warningCount": 0,
         "infoCount": 0,
-        "classification": "BELOW",
+        "classification": "EQUAL",
         "warningClassification": "EQUAL",
         "errors": [
             "Observation.code: minimum required = 1, but only found 0 (from http://hl7.org/fhir/StructureDefinition/Observation|4.0.1)",
@@ -17,6 +17,9 @@
         "errors": {
             "constraint:NotBlank": [
                 "code — This value should not be blank."
+            ],
+            "constraint:UnknownInputChecker": [
+                "(root) — Unrecognized property 'value'"
             ]
         },
         "warnings": {}

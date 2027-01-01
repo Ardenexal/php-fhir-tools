@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ardenexal\FHIRTools\Component\Validation;
 
+use Ardenexal\FHIRTools\Component\Metadata\UnknownInputRecorder;
 use Ardenexal\FHIRTools\Component\Metadata\Attribute\FHIRPrimitive;
 use Ardenexal\FHIRTools\Component\Metadata\Attribute\FhirProperty;
 use Ardenexal\FHIRTools\Component\Metadata\Contract\FHIRTemporalValue;
@@ -642,6 +643,11 @@ final class PrimitiveFormatChecker
         $extensions = $node->extension ?? [];
 
         if (is_array($extensions) && $extensions !== []) {
+            return [];
+        }
+
+        // Not empty after all: UnknownInputChecker reports what it holds.
+        if (UnknownInputRecorder::forObject($node) !== []) {
             return [];
         }
 

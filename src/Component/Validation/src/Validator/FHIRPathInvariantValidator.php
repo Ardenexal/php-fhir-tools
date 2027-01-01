@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ardenexal\FHIRTools\Component\Validation\Validator;
 
+use Ardenexal\FHIRTools\Component\Metadata\UnknownInputRecorder;
 use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\EvaluationContext;
 use Ardenexal\FHIRTools\Component\FHIRPath\Exception\FHIRPathException;
 use Ardenexal\FHIRTools\Component\FHIRPath\Service\FHIRPathService;
@@ -259,6 +260,12 @@ final class FHIRPathInvariantValidator extends ConstraintValidator
         // `dom-3` needs one thing its own published expression cannot express: a contained resource
         // may be referenced from the narrative. See narrativeAccountsForContained().
         if ($constraint->key === 'dom-3' && $this->narrativeAccountsForContained($value, $constraint)) {
+            return;
+        }
+
+        // The element is not empty: the reader found something in it that the model has no place for,
+        // and UnknownInputChecker reports that. The reference validator reports only that too.
+        if ($constraint->key === 'ele-1' && is_object($value) && UnknownInputRecorder::forObject($value) !== []) {
             return;
         }
 

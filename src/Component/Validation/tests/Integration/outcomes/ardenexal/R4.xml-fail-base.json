@@ -28,8 +28,8 @@
             "constraint:Regex": [
                 "entry[0].resource.id — Invalid Resource id: \"[%count%]\" must be 1-64 characters of A-Z, a-z, 0-9, \"-\" or \".\"."
             ],
-            "invariant:ele-1": [
-                "entry[0].resource.connectionType — All FHIR elements must have a @value or children"
+            "constraint:UnknownInputChecker": [
+                "entry[0].resource.connectionType — Undefined element 'coding' at Endpoint/f:connectionType"
             ]
         },
         "warnings": {

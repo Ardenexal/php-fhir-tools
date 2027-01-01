@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ardenexal\FHIRTools\Component\Serialization\Normalizer\Xml;
 
+use Ardenexal\FHIRTools\Component\Metadata\UnknownInput;
 use Ardenexal\FHIRTools\Component\Serialization\Context\FHIRSerializationContext;
 use Ardenexal\FHIRTools\Component\Metadata\FHIRIGTypeRegistry;
 use Ardenexal\FHIRTools\Component\Metadata\Type\FHIRTypeResolverInterface;
@@ -144,8 +145,11 @@ class FHIRBackboneElementXmlNormalizer extends AbstractFHIRNormalizer
                 }
 
                 if (!$hasProperty) {
+                    $this->handleUnknownElement($elementName, $value, UnknownInput::FORMAT_XML, $object, $context);
+
                     continue;
                 }
+
                 $meta     = $metaMap[$elementName] ?? null;
 
                 if ($elementName === 'extension' || $elementName === 'modifierExtension') {

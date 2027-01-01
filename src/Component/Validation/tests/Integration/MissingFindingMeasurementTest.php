@@ -69,17 +69,18 @@ final class MissingFindingMeasurementTest extends TestCase
     /**
      * The measurement is finer-grained than the error-count class, which is the whole point.
      *
-     * `Observation-ex-pain` reports two errors from the reference validator and one from us, so the count
-     * says two short. Ours restates the first — `This value should not be blank.` on `code` is
-     * `Observation.code: minimum required = 1` — so only one finding is genuinely absent. A regression
-     * here means the pairing stopped working and the total has silently reinflated.
+     * `Observation-ex-pain` reports two errors from the reference validator and two from us, each in
+     * different words. `This value should not be blank.` on `code` is `Observation.code: minimum
+     * required = 1`, and the pairing recognises it. `Unrecognized property 'value'` against `The property
+     * 'value' is invalid` it does not, so one counts as missing. A regression here means the pairing
+     * stopped working and the total has silently reinflated.
      */
     public function testTheKnownDifferentlyWordedFindingIsNotCountedAsMissing(): void
     {
         $case = $this->case(FhirVersion::R4, 'Observation-ex-pain.json');
 
         self::assertSame(2, $case->javaErrorCount, 'corpus drifted: expected two reference errors');
-        self::assertSame(1, $case->ourErrorCount, 'our own output drifted');
+        self::assertSame(2, $case->ourErrorCount, 'our own output drifted');
         self::assertSame(1, $case->delta->count(), 'the differently worded finding must pair, not count');
     }
 
