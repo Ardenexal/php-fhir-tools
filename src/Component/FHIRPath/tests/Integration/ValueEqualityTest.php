@@ -291,6 +291,57 @@ final class ValueEqualityTest extends TestCase
     }
 
     /**
+     * A choice element stores its decimal as plain text, which need not have a decimal point.
+     *
+     * @return iterable<string, array{string, list<mixed>}>
+     */
+    public static function choiceDecimals(): iterable
+    {
+        yield 'a decimal literal' => ['item[0].answer.value = 10.0', [true]];
+        yield 'an integer literal' => ['item[0].answer.value = 10', [true]];
+        yield 'another number' => ['item[0].answer.value = 11', [false]];
+        yield 'in' => ['item[0].answer.value in (10.0)', [true]];
+        yield 'distinct' => ['item.take(2).answer.value.distinct().count()', [1]];
+        yield 'the type' => ['item[0].answer.value is decimal', [true]];
+        yield 'text that looks like a number' => ['item[2].answer.value = 10', [false]];
+        yield 'an exponent' => ['item[3].answer.value = 1000', [true]];
+    }
+
+    /**
+     * @param list<mixed> $expected
+     */
+    #[DataProvider('choiceDecimals')]
+    public function testDecimalsInAChoiceElementCompareAsNumbers(string $expression, array $expected): void
+    {
+        $xml = '<QuestionnaireResponse xmlns="http://hl7.org/fhir"><status value="completed"/>';
+        foreach (['<valueDecimal value="10"/>', '<valueDecimal value="10.0"/>', '<valueString value="10"/>', '<valueDecimal value="1E3"/>'] as $index => $value) {
+            $xml .= '<item><linkId value="' . $index . '"/><answer>' . $value . '</answer></item>';
+        }
+
+        $model = FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize($xml . '</QuestionnaireResponse>');
+
+        self::assertSame($expected, (new FHIRPathService())->evaluate($expression, $model)->toArray());
+    }
+
+    public function testObjectsOfDifferentPhpClassesAreNotEqual(): void
+    {
+        $values = ['x' => [
+            new class ('a') {
+                public function __construct(public string $value)
+                {
+                }
+            },
+            new class ('a') {
+                public function __construct(public string $value)
+                {
+                }
+            },
+        ]];
+
+        self::assertSame([false], (new FHIRPathService())->evaluate('x[0] = x[1]', $values)->toArray());
+    }
+
+    /**
      * A generated extension class holds its value as `valueString` and as the inherited `value`.
      */
     public function testAGeneratedExtensionClassEqualsAPlainExtension(): void

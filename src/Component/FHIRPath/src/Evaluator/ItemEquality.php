@@ -275,8 +275,12 @@ final class ItemEquality
             return self::allEqual($this->childrenOf($x), $this->childrenOf($y), $this->childEqual(...));
         }
 
-        if ($x::class !== $y::class && $this->evaluator->fhirTypeOf($x) !== $this->evaluator->fhirTypeOf($y)) {
-            return false;
+        // Without a FHIR type, only the class says what an object is
+        if ($x::class !== $y::class) {
+            $type = $this->evaluator->fhirTypeOf($x);
+            if ($type === null || $type !== $this->evaluator->fhirTypeOf($y)) {
+                return false;
+            }
         }
 
         $left  = $this->childrenOf($x);

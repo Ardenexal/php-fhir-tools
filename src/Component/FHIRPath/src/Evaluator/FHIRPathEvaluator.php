@@ -1298,11 +1298,10 @@ final class FHIRPathEvaluator implements ExpressionVisitor
             }
         }
 
-        // Heuristic for decimal: FHIR decimal values are stored as precision-preserving
-        // PHP strings (phpType: 'string') to avoid float rounding errors. Detect them by
-        // checking that the string is numeric with a decimal point AND a decimal variant
-        // exists. Plain integer strings ('42') are excluded to avoid false-positives.
-        if (is_string($value) && str_contains($value, '.') && is_numeric($value)) {
+        // FHIR decimal values are stored as precision-preserving PHP strings (phpType: 'string') to
+        // avoid float rounding errors. Every other text type of a choice element is a primitive object,
+        // so a bare numeric string is a decimal, with or without a decimal point.
+        if (is_string($value) && is_numeric($value)) {
             foreach ($variants as $variant) {
                 if ($variant->fhirType === 'decimal') {
                     return 'decimal';

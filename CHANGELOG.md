@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **[FHIRPath] Codes that begin like a date, such as the LOINC codes `8480-6` and `8462-4`, now compare as text.** `code = '8480-6'` used to return empty and `~` returned false, so `coding.where(code = '8480-6')` found nothing. Any string starting with four digits and a hyphen, or with `T` and two digits, was affected
 - [FHIRPath] Comparing two Identifiers or two ContactPoints with `=`, `!=` or `~` now gives an answer. It always returned empty (#286)
 - [FHIRPath] Decimals on a model now compare as numbers. Read from XML, `1.50` did not equal `1.5`, and comparing `1E3` with a decimal literal failed with a PHP `ValueError`
+- [FHIRPath] A `valueDecimal` written without a decimal point, such as an answer or extension value of `10`, is now a decimal on a model. `value = 10` was false, `value is decimal` was false and `value.ofType(decimal)` was empty, because the value was read as text. `value.ofType(string)` no longer returns it
 - [FHIRPath] A `time` on a model now equals the time literal it matches, such as `value = @T10:00:00`, which was always false
 - [FHIRPath] The rest of an expression after `conformsTo()` now reads the right node when the validator callback evaluates FHIRPath with the same service. `conformsTo('…') and name.exists()` used to look for `name` on the last node the callback evaluated
 
