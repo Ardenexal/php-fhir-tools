@@ -32,10 +32,11 @@ order and, for strings, case and whitespace.
 
 `=` compares complex values by what they hold: two are equal when they have the same type and the same
 elements, recursively. `|`, `union()`, `intersect()`, `exclude()`, `distinct()`, `isDistinct()` and
-`repeat()` use the same rule to decide which items are duplicates. A model and the raw array it came
-from give the same answer, except where only a type could tell: a raw array does not say whether text
-is a date or a code. The `id` and extensions of a primitive count when it is part of a complex value,
-but not when it is an item itself.
+`repeat()` use the same rule to decide which items are duplicates, and `in`, `contains`, `subsetOf()`
+and `supersetOf()` use it to find an item. A model and the raw array it came from give the same answer,
+except where only a type could tell: a raw array does not say whether text is a date or a code. The
+`id` and extensions of a primitive count when it is part of a complex value, but not when it is an
+item itself.
 
 ### Examples
 

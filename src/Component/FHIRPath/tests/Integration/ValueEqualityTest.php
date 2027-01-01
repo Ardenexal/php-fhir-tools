@@ -206,6 +206,54 @@ final class ValueEqualityTest extends TestCase
     }
 
     /**
+     * @return iterable<string, array{string, list<mixed>}>
+     */
+    public static function memberships(): iterable
+    {
+        yield 'equals, for comparison' => ["'01' = '1'", [false]];
+        yield 'in: numeric strings are text' => ["'01' in ('1' | '2')", [false]];
+        yield 'contains: numeric strings are text' => ["('1' | '2') contains '1.0'", [false]];
+        yield 'in: an exponent is text' => ["'1e1' in ('10')", [false]];
+        yield 'in: a string is not a number' => ["'1' in (1 | 2)", [false]];
+        yield 'subsetOf: numeric strings are text' => ["('01').subsetOf('1' | '2')", [false]];
+        yield 'supersetOf: numeric strings are text' => ["('1' | '2').supersetOf('01')", [false]];
+        yield 'in: a string is not a decimal' => ["'1' in (1.0 | 2.0)", [false]];
+        yield 'in: another number' => ['1 in (5.0)', [false]];
+        yield 'in: an integer and a decimal' => ['2 in (2.0)', [true]];
+        yield 'subsetOf: an integer and a decimal' => ['(2).subsetOf(2.0)', [true]];
+
+        yield 'in: a code' => ["code.coding.code in ('8480-6' | '8462-4')", [true]];
+        yield 'in: another code' => ["code.coding.code in ('8462-4')", [false]];
+        yield 'in: a complex value' => ['code in category', [true]];
+        yield 'contains: another complex value' => ['category.skip(1) contains code', [false]];
+        yield 'subsetOf: complex values' => ['code.subsetOf(category)', [true]];
+        yield 'supersetOf: complex values' => ['code.supersetOf(category)', [false]];
+        yield 'in: a date' => ['effective in (@2020-01-02T10:00:00+10:00)', [true]];
+        yield 'in: a date of another precision' => ['effective in (@2020-01-02)', [false]];
+        yield 'in: a quantity in another unit' => ["10 'mm' in (1 'cm')", [true]];
+    }
+
+    /**
+     * @param list<mixed> $expected
+     */
+    #[DataProvider('memberships')]
+    public function testMembershipComparesValues(string $expression, array $expected): void
+    {
+        $coding = ['system' => 'http://loinc.org', 'code' => '8480-6'];
+
+        $this->assertSameOnArrayAndModel($expected, $expression, [
+            'resourceType'      => 'Observation',
+            'status'            => 'final',
+            'effectiveDateTime' => '2020-01-02T00:00:00Z',
+            'code'              => ['coding' => [$coding]],
+            'category'          => [
+                ['coding' => [array_reverse($coding)]],
+                ['coding' => [['code' => '8462-4'] + $coding]],
+            ],
+        ]);
+    }
+
+    /**
      * XML keeps a decimal's text, which JSON decoding does not.
      *
      * @return iterable<string, array{string, list<mixed>}>

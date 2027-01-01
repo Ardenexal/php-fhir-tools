@@ -6,6 +6,7 @@ namespace Ardenexal\FHIRTools\Component\FHIRPath\Function;
 
 use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\Collection;
 use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\EvaluationContext;
+use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\ItemSet;
 use Ardenexal\FHIRTools\Component\FHIRPath\Exception\EvaluationException;
 use Ardenexal\FHIRTools\Component\FHIRPath\Expression\ExpressionNode;
 
@@ -16,7 +17,7 @@ use Ardenexal\FHIRTools\Component\FHIRPath\Expression\ExpressionNode;
  * Returns true if `other` is empty (vacuous truth). Returns false if the input
  * is empty and `other` is not.
  *
- * Equality uses the same loose (==) semantics as the FHIRPath `=` operator.
+ * Items are the same when FHIRPath `=` holds for them.
  *
  * @author FHIR Tools Contributors
  */
@@ -67,40 +68,17 @@ final class SupersetOfFunction extends AbstractFunction
             return Collection::single(false);
         }
 
-        // Check if every item in other exists in input
-        foreach ($other as $otherItem) {
-            if (!$this->collectionContains($input, $otherItem, $context)) {
-                // Found an item in other that's not in input - not a superset
+        $held = new ItemSet($this->getItemEquality($context));
+        foreach ($input as $item) {
+            $held->add($item);
+        }
+
+        foreach ($other as $item) {
+            if ($held->find($item) === null) {
                 return Collection::single(false);
             }
         }
 
-        // All items in other were found in input - it's a superset
         return Collection::single(true);
-    }
-
-    /**
-     * Check if a collection contains a specific value.
-     *
-     * Uses loose equality (==) to match FHIRPath `=` operator semantics.
-     * This means "1" == 1 (string equals number with type coercion).
-     *
-     * @param Collection $collection The collection to search in
-     * @param mixed      $needle     The value to search for
-     *
-     * @return bool True if the value is found, false otherwise
-     */
-    private function collectionContains(Collection $collection, mixed $needle, EvaluationContext $context): bool
-    {
-        $normalizedNeedle = $context->normalizeValue($needle);
-        foreach ($collection as $item) {
-            // Use loose equality (==) instead of strict (===) per FHIRPath spec
-            // phpcs:ignore SlevomatCodingStandard.Operators.DisallowEqualOperators
-            if ($context->normalizeValue($item) == $normalizedNeedle) {
-                return true;
-            }
-        }
-
-        return false;
     }
 }
