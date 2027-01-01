@@ -155,8 +155,8 @@ class FHIRPrimitiveTypeXmlNormalizer extends AbstractFHIRNormalizer
         }
 
         if (isset($data['extension'])) {
-            $raw        = $data['extension'];
-            $extensions = (is_array($raw) && !array_is_list($raw)) ? [$raw] : $raw;
+            $fhirType   = $this->findFHIRPrimitiveAttribute($type)->primitiveType ?? $type;
+            $extensions = self::xmlExtensionItems($data['extension'], 'extension', $fhirType);
         }
 
         $instance = $this->createPrimitiveInstance($type, $value, $extensions, 'xml', $context);

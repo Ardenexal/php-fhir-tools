@@ -149,8 +149,8 @@ class FHIRBackboneElementXmlNormalizer extends AbstractFHIRNormalizer
                 $meta     = $metaMap[$elementName] ?? null;
 
                 if ($elementName === 'extension' || $elementName === 'modifierExtension') {
-                    $items             = is_array($value) && !array_is_list($value) ? [$value] : (array) $value;
-                    $denormalizedValue = array_values($this->denormalizeExtensionArray(array_values($items), 'xml', $context));
+                    $items             = self::xmlExtensionItems($value, $elementName, $type);
+                    $denormalizedValue = array_values($this->denormalizeExtensionArray($items, 'xml', $context));
                 } elseif ($meta !== null && $meta->propertyKind === 'resource') {
                     $resourceElementName = $this->extractResourceElementName($value);
                     if ($resourceElementName !== null && $this->denormalizer !== null && is_array($value) && isset($value[$resourceElementName])) {
