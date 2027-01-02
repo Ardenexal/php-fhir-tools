@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ardenexal\FHIRTools\Component\Sdc\Extract;
 
+use Ardenexal\FHIRTools\Component\FHIRPath\Type\FHIRPathTemporalTypeInterface;
 use Ardenexal\FHIRTools\Component\Metadata\Type\PropertyMetadata;
 use Ardenexal\FHIRTools\Component\Metadata\Type\PropertyMetadataProviderInterface;
 
@@ -365,9 +366,30 @@ final class DefinitionPathWriter
         return false;
     }
 
+    /**
+     * A FHIRPath date, dateTime or time as FHIR spells it: the matching variant of a choice element, or
+     * else text for the element to wrap. A time loses the leading T that only FHIRPath writes.
+     */
+    private function fhirTemporal(PropertyMetadata $meta, FHIRPathTemporalTypeInterface $value): mixed
+    {
+        $text = ltrim($value->getValue(), 'T');
+
+        foreach ($meta->variants ?? [] as $variant) {
+            if ($variant->fhirType === $value->getTemporalTypeName()) {
+                return $this->coerceScalar($text, $variant->phpType);
+            }
+        }
+
+        return $text;
+    }
+
     private function setLeaf(object $current, string $property, mixed $value): void
     {
         $meta = $this->metaFor($current, $property);
+
+        if ($value instanceof FHIRPathTemporalTypeInterface) {
+            $value = $this->fhirTemporal($meta, $value);
+        }
 
         if ($meta->isChoice) {
             // A raw scalar (a computed datetime string for `effective[x]`) is first wrapped into the

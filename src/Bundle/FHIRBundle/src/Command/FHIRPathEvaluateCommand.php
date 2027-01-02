@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ardenexal\FHIRTools\Bundle\FHIRBundle\Command;
 
 use Ardenexal\FHIRTools\Component\FHIRPath\Service\FHIRPathService;
+use Ardenexal\FHIRTools\Component\FHIRPath\Type\FHIRPathTemporalTypeInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
@@ -129,11 +130,14 @@ HELP
         try {
             $result = $this->pathService->evaluate($expression, $data);
 
+            // A date, dateTime or time is an object that holds its text
+            $items = array_map(static fn (mixed $item): mixed => $item instanceof FHIRPathTemporalTypeInterface ? $item->getValue() : $item, $result->toArray());
+
             // Format output
             match ($format) {
-                'json'  => $this->outputJson($io, $result->toArray(), $pretty),
+                'json'  => $this->outputJson($io, $items, $pretty),
                 'count' => $io->writeln((string) $result->count()),
-                default => $this->outputText($io, $result->toArray()),
+                default => $this->outputText($io, $items),
             };
 
             // Show cache stats if verbose

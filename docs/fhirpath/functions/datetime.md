@@ -27,6 +27,8 @@ precision of the value and keeps its time zone offset.
 | DateTime | any of these, and hours, minutes, seconds, milliseconds | `@2026-01-01T13:00:00 + 30 minutes` → `2026-01-01T13:30:00` |
 | Time | hours, minutes, seconds, milliseconds | `@T23:30:00 + 1 hour` → `T00:30:00` |
 
+* The result is a Date, DateTime or Time. In PHP it is a `FHIRPathDate`, `FHIRPathDateTime` or `FHIRPathTime`,
+  and `getValue()` returns its text.
 * Any other unit throws an `EvaluationException`.
 * Only seconds and milliseconds use their decimal part: `7.9 days` counts as 7.
 * An amount finer than the value is converted to its precision first, with 365 days to a year and 30 days

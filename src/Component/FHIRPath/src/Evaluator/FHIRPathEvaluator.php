@@ -2169,7 +2169,18 @@ final class FHIRPathEvaluator implements ExpressionVisitor
         $amount = $operator === TokenType::MINUS ? -$quantity['value'] : $quantity['value'];
         $result = TemporalArithmetic::add(ltrim($dateStr, '@'), $amount, $canonicalUnit, $type === 'date');
 
-        return $result === null ? Collection::empty() : Collection::single($result);
+        if ($result === null) {
+            return Collection::empty();
+        }
+
+        // A dateTime without a time reads like a date, so its type decides
+        $isDateTime = in_array($type, ['dateTime', 'instant'], true) || str_contains($result, 'T');
+
+        return Collection::single(match (true) {
+            str_starts_with($result, 'T') => new FHIRPathTime($result),
+            $isDateTime                   => new FHIRPathDateTime($result),
+            default                       => new FHIRPathDate($result),
+        });
     }
 
     /**

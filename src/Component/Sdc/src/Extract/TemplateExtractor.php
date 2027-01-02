@@ -6,6 +6,7 @@ namespace Ardenexal\FHIRTools\Component\Sdc\Extract;
 
 use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\EvaluationContext;
 use Ardenexal\FHIRTools\Component\FHIRPath\Service\FHIRPathService;
+use Ardenexal\FHIRTools\Component\FHIRPath\Type\FHIRPathTime;
 use Ardenexal\FHIRTools\Component\Models\R4\Enum\IssueSeverity;
 use Ardenexal\FHIRTools\Component\Models\R4\Enum\IssueType;
 use Ardenexal\FHIRTools\Component\Serialization\FHIRSerializationService;
@@ -499,6 +500,15 @@ final class TemplateExtractor
      */
     private function scalarize(mixed $result): mixed
     {
+        if ($result instanceof FHIRPathTime) {
+            $result = $result->getValue();
+        }
+
+        // FHIRPath writes a time with a leading T, which a FHIR time does not have; toTime() returns text
+        if (is_string($result) && preg_match('/^T\d{2}:\d{2}/', $result) === 1) {
+            return substr($result, 1);
+        }
+
         if (is_scalar($result) || $result === null) {
             return $result;
         }

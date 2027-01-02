@@ -6,6 +6,7 @@ namespace App\Controller;
 
 use Ardenexal\FHIRTools\Component\FHIRPath\Exception\FHIRPathException;
 use Ardenexal\FHIRTools\Component\FHIRPath\Service\FHIRPathService;
+use Ardenexal\FHIRTools\Component\FHIRPath\Type\FHIRPathTemporalTypeInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -126,6 +127,10 @@ class FHIRPathController extends AbstractController
 
         if (is_null($item)) {
             return 'null';
+        }
+
+        if ($item instanceof FHIRPathTemporalTypeInterface) {
+            return $item->getValue();
         }
 
         if (is_object($item)) {

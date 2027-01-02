@@ -22,6 +22,7 @@ use Ardenexal\FHIRTools\Component\Sdc\FHIRQuestionnaireResponseExtractService;
 use Ardenexal\FHIRTools\Component\Serialization\FhirVersion;
 use Ardenexal\FHIRTools\Component\Serialization\FHIRSerializationService;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Ardenexal\FHIRTools\Component\Models\R4\DataType\CodeableConcept;
 use Ardenexal\FHIRTools\Component\Models\R4\DataType\ObservationStatusType;
@@ -345,6 +346,51 @@ final class FHIRQuestionnaireResponseExtractServiceTest extends TestCase
         self::assertInstanceOf(OperationOutcomeResource::class, $issues);
         $outcome = $this->decode($issues);
         self::assertSame('warning', $outcome['issue'][0]['severity'] ?? null);
+    }
+
+    /**
+     * @param array<string, string> $expressions FHIRPath expression by element path
+     * @param array<string, string> $expected    Extracted value by JSON property
+     */
+    #[DataProvider('provideCalculatedDates')]
+    public function testDefinitionExtractValueTakesACalculatedDate(string $resourceType, array $expressions, array $expected): void
+    {
+        $definition = 'http://hl7.org/fhir/StructureDefinition/' . $resourceType;
+        $extensions = [new Extension(
+            url: 'http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-definitionExtract',
+            extension: [new Extension(url: 'definition', value: new UriPrimitive(value: $definition))],
+        )];
+
+        foreach ($expressions as $path => $expression) {
+            $extensions[] = new Extension(
+                url: 'http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-definitionExtractValue',
+                extension: [
+                    new Extension(url: 'definition', value: new UriPrimitive(value: $definition . '#' . $path)),
+                    new Extension(url: 'expression', value: new Expression(language: 'text/fhirpath', expression: $expression)),
+                ],
+            );
+        }
+
+        $questionnaire = new QuestionnaireResource(item: [new QuestionnaireItem(extension: $extensions, linkId: 'root')]);
+        $response      = new QuestionnaireResponseResource(item: [new QuestionnaireResponseItem(linkId: 'root')]);
+
+        $result   = $this->service->extract($response, new ExtractContext(questionnaire: $questionnaire));
+        $resource = $this->decode($result->getResource())['entry'][0]['resource'] ?? [];
+
+        unset($resource['resourceType']);
+        self::assertSame($expected, $resource);
+    }
+
+    /**
+     * @return iterable<string, array{string, array<string, string>, array<string, string>}>
+     */
+    public static function provideCalculatedDates(): iterable
+    {
+        yield 'date element' => ['Patient', ['Patient.birthDate' => '@2026-01-31 + 1 month'], ['birthDate' => '2026-02-28']];
+        yield 'dateTime choice' => ['Patient', ['Patient.deceased[x]' => '@2026-01-31T10:00:00Z + 1 hour'], ['deceasedDateTime' => '2026-01-31T11:00:00Z']];
+        // value[x] also has a variant for text, which comes first
+        yield 'dateTime choice beside text' => ['Observation', ['Observation.value[x]' => '@2026-01-31T10:00:00Z + 1 hour'], ['valueDateTime' => '2026-01-31T11:00:00Z']];
+        yield 'time choice beside text' => ['Observation', ['Observation.value[x]' => '@T10:30:00 + 45 minutes'], ['valueTime' => '11:15:00']];
     }
 
     public function testMalformedDefinitionExtractValueExpressionReportsIssueWithoutCrashing(): void

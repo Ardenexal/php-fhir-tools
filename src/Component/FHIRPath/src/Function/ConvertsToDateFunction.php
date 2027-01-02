@@ -34,6 +34,6 @@ final class ConvertsToDateFunction extends AbstractFunction
             return Collection::empty();
         }
 
-        return Collection::single(ToDateFunction::tryConvert($input->first()) !== null);
+        return Collection::single(ToDateFunction::tryConvert($context->normalizeValue($input->first())) !== null);
     }
 }

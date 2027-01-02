@@ -74,9 +74,9 @@ final class ToStringFunction extends AbstractFunction
             return $value;
         }
 
-        // Date/DateTime/Time wrapper objects → return their ISO string value
+        // Date/DateTime/Time wrapper objects → their ISO string value; a time is written hh:mm:ss, without the T
         if ($value instanceof FHIRPathTemporalTypeInterface) {
-            return $value->getValue();
+            return ltrim($value->getValue(), 'T');
         }
 
         // Decimal wrapper: use exact string representation, ensuring a decimal point
