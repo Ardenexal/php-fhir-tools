@@ -23,7 +23,8 @@ use Ardenexal\FHIRTools\Component\FHIRPath\Type\FHIRPathDecimal;
  * Test cases are driven entirely from the official fhir/fhir-test-cases XML files for R4 and R5
  * (vendor/fhir/fhir-test-cases/r4/fhirpath/tests-fhir-r4.xml and its R5 counterpart), so this
  * suite stays in sync with the FHIR specification automatically. The R5 file repeats most of the
- * R4 cases on R5 resources and adds cases for later FHIRPath functions.
+ * R4 cases on R5 resources and adds cases for later FHIRPath functions. A group HL7 has merged but
+ * not released is read from tests/Fixtures/fhir-test-cases until the pinned release has it.
  *
  * Resources are deserialized via FHIRSerializationService::createDefault() to
  * typed model objects, then evaluated through the full FHIRPath stack. This
@@ -33,7 +34,7 @@ use Ardenexal\FHIRTools\Component\FHIRPath\Type\FHIRPathDecimal;
  * - The fhir/fhir-test-cases vendor directory is not installed
  * - An input file referenced by the test XML is not present on disk
  * - The expected output type is not yet supported (e.g. Quantity)
- * - The case is listed in R5_KNOWN_GAPS and still does not pass
+ * - The case is listed as a known gap and still does not pass
  */
 #[CoversClass(FHIRPathService::class)]
 #[CoversClass(FHIRPathEvaluator::class)]
@@ -61,11 +62,58 @@ final class FHIRPathSpecificationTest extends TestCase
         'txTest03'                => self::NO_TERMINOLOGIES,
     ];
 
-    private const TIME_BECOMES_DATE_TIME = 'time arithmetic returns a dateTime on the current date';
+    private const TIME_BECOMES_DATE_TIME = 'time arithmetic returns a dateTime on the current date (#288)';
 
     private const NO_CDA_INPUT = 'hasTemplateIdOf() is not implemented, and this suite cannot load the CDA input file';
 
     private const NO_TERMINOLOGIES = '%terminologies is not implemented';
+
+    /**
+     * Cases from the copied date arithmetic group that the engine does not pass yet, as above.
+     */
+    private const UNRELEASED_KNOWN_GAPS = [
+        'testDateTimeArithmeticSpec4'       => self::MONTH_END,
+        'testDateTimeArithmeticSpec6'       => self::DECIMAL_SECONDS,
+        'testDateTimeArithmeticSpec7'       => self::TIME_BECOMES_DATE_TIME,
+        'testDateTimeArithmeticSpec8'       => self::TIME_BECOMES_DATE_TIME,
+        'testDateTimeArithmeticSpec9'       => self::PARTIAL_DATE,
+        'testDateTimeArithmeticSpec10'      => self::PARTIAL_DATE,
+        'testDateTimeArithmeticSpec11'      => self::PARTIAL_DATE,
+        'testDateTimeArithmeticSpec12'      => self::PARTIAL_DATE,
+        'testDateTimeArithmeticSpec14'      => self::PARTIAL_DATE,
+        'testDateTimeArithmeticSpec15'      => self::TIME_BECOMES_DATE_TIME,
+        'testDateTimeArithmeticSpec16'      => self::PARTIAL_DATE,
+        'testDateTimeArithmeticSpec18'      => self::PARTIAL_DATE,
+        'testDateTimeArithmeticSpec19'      => self::PARTIAL_DATE,
+        'testDateTimeArithmeticPrecision1'  => self::TIME_BECOMES_DATE_TIME,
+        'testDateTimeArithmeticPrecision2'  => self::TIME_BECOMES_DATE_TIME,
+        'testDateTimeArithmeticPrecision8'  => self::PARTIAL_DATE,
+        'testDateTimeArithmeticPrecision9'  => self::PARTIAL_DATE,
+        'testDateTimeArithmeticPrecision11' => self::TIME_BECOMES_DATE_TIME,
+        'testDateTimeArithmeticPrecision12' => self::DECIMAL_SECONDS,
+        'testDateTimeArithmeticPrecision13' => self::DECIMAL_SECONDS,
+        'testDateTimeArithmeticPrecision14' => self::DECIMAL_SECONDS,
+        'testDateTimeArithmeticPrecision16' => self::TIME_BECOMES_DATE_TIME,
+        'testDateTimeArithmeticUnits1'      => self::DATE_TAKES_HOURS,
+        'testDateTimeArithmeticUnits2'      => self::DATE_TAKES_HOURS,
+        'testDateTimeArithmeticUnits3'      => self::DATE_TAKES_HOURS,
+        'testDateTimeArithmeticUnits4'      => self::DATE_TAKES_HOURS,
+        'testDateTimeArithmeticUnits6'      => self::TIME_BECOMES_DATE_TIME,
+        'testDateTimeArithmeticUnits7'      => self::TIME_BECOMES_DATE_TIME,
+        'testDateTimeArithmeticUnits8'      => self::TIME_BECOMES_DATE_TIME,
+        'testDateTimeArithmeticEmpty1'      => self::YEAR_RANGE,
+        'testDateTimeArithmeticEmpty2'      => self::YEAR_RANGE,
+    ];
+
+    private const MONTH_END = 'a month end rolls over into the next month (#287)';
+
+    private const DECIMAL_SECONDS = 'fractions of a second are dropped (#290)';
+
+    private const PARTIAL_DATE = 'the amount is not converted to the precision of the date (#291)';
+
+    private const DATE_TAKES_HOURS = 'a date takes hours, minutes and seconds instead of refusing them';
+
+    private const YEAR_RANGE = 'a result outside the years 0001 to 9999 is not empty';
 
     private FHIRPathService $service;
 
@@ -99,6 +147,20 @@ final class FHIRPathSpecificationTest extends TestCase
     }
 
     /**
+     * Date arithmetic cases that HL7 has merged and not yet released.
+     *
+     * @return iterable<string, array{FhirVersion, string, string|null, list<array{type: string, value: string}>, bool, bool, string, string|null}>
+     */
+    public static function provideUnreleasedTestCases(): iterable
+    {
+        foreach (self::readTestCases(FhirVersion::R5, dirname(__DIR__) . '/Fixtures/fhir-test-cases/date-time-arithmetic.xml') as $key => $case) {
+            $case[7] = self::UNRELEASED_KNOWN_GAPS[$key] ?? null;
+
+            yield 'unreleased-' . $key => $case;
+        }
+    }
+
+    /**
      * Build the data set from one release's official FHIRPath test XML.
      *
      * Each yielded row: [version, expression, inputFile|null, expectedOutputs[], isInvalid, isPredicate, mode, knownGap|null]
@@ -109,11 +171,11 @@ final class FHIRPathSpecificationTest extends TestCase
      *
      * @return iterable<string, array{FhirVersion, string, string|null, list<array{type: string, value: string}>, bool, bool, string, string|null}>
      */
-    private static function readTestCases(FhirVersion $version): iterable
+    private static function readTestCases(FhirVersion $version, ?string $xmlFile = null): iterable
     {
         $release   = strtolower($version->value);
         $vendorDir = dirname(__DIR__, 5) . '/vendor';
-        $xmlFile   = $vendorDir . "/fhir/fhir-test-cases/{$release}/fhirpath/tests-fhir-{$release}.xml";
+        $xmlFile ??= $vendorDir . "/fhir/fhir-test-cases/{$release}/fhirpath/tests-fhir-{$release}.xml";
 
         if (!file_exists($xmlFile)) {
             // Yield a sentinel so PHPUnit sees a non-empty provider;
@@ -175,6 +237,7 @@ final class FHIRPathSpecificationTest extends TestCase
      */
     #[DataProvider('provideR4TestCases')]
     #[DataProvider('provideR5TestCases')]
+    #[DataProvider('provideUnreleasedTestCases')]
     public function testFHIRPathSpecificationCase(
         FhirVersion $version,
         string $expression,
