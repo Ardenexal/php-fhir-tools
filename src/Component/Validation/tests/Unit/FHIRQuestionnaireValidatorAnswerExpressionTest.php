@@ -178,6 +178,15 @@ final class FHIRQuestionnaireValidatorAnswerExpressionTest extends TestCase
         self::assertCount(1, $validator->validate($questionnaire, self::scalarResponse(new TimePrimitive(value: FHIRTime::parse('15:00:00'))))->errors());
     }
 
+    public function testComparesACalculatedTimeWithTimeAnswer(): void
+    {
+        $validator     = new FHIRQuestionnaireValidator();
+        $questionnaire = self::questionnaire('@T14:00:00 + 30 minutes', 'time');
+
+        self::assertSame([], $validator->validate($questionnaire, self::scalarResponse(new TimePrimitive(value: FHIRTime::parse('14:30:00'))))->violations);
+        self::assertCount(1, $validator->validate($questionnaire, self::scalarResponse(new TimePrimitive(value: FHIRTime::parse('15:00:00'))))->errors());
+    }
+
     public function testBindsQuestionnaireAndContextVariables(): void
     {
         $validator = new FHIRQuestionnaireValidator();

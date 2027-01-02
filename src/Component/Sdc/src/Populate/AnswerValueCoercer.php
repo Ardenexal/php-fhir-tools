@@ -231,6 +231,16 @@ final class AnswerValueCoercer
      */
     private function coerceTemporal(string $itemType, string $scalar, string $linkId, PopulateModelFactory $factory, array &$issues): mixed
     {
+        if ($itemType === 'time') {
+            // FHIRPath writes a time with a leading T, which a FHIR time does not have
+            $scalar = ltrim($scalar, 'T');
+
+            // and allows one without seconds, which FHIR does not
+            if (preg_match('/^\d{2}:\d{2}:\d{2}/', $scalar) !== 1) {
+                return $this->mismatch($itemType, $linkId, $factory, $issues, \sprintf('value "%s" is not a valid time', $scalar));
+            }
+        }
+
         try {
             return match ($itemType) {
                 'date'     => $factory->dateValue($scalar),

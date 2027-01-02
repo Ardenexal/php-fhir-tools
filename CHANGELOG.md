@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [FHIRPath] A Quantity without a UCUM code, or with a `comparator`, now compares element by element. `3 tablets` equals `3 tablets`, where the result used to be empty. `<10 mg` no longer equals `10 mg`
 - [FHIRPath] A number now compares with a quantity as one with the unit `'1'`, so `1 = 1 '1'` is true instead of empty. A quantity compared with anything else that is not a quantity is false, where it used to be empty
 - [FHIRPath] A string no longer equals a decimal: `'1' = 1.0` was true, although `'1' = 1` was false. If your raw arrays hold decimals as strings, compare them with `toDecimal()`
+- [FHIRPath] Adding or subtracting a duration returns empty when the result is outside the years 0001 to 9999. `@9999-12-31 + 1 day` used to return `10000-01-01`, and a very large number failed with a PHP exception
 - [FHIRPath] Close values are no longer taken as equal: `0.001 'g' = 1.0005 'mg'` and two instants less than a millisecond apart are now false
 
 ### Fixed
@@ -28,6 +29,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [FHIRPath] Comparing two Identifiers or two ContactPoints with `=`, `!=` or `~` now gives an answer. It always returned empty (#286)
 - [FHIRPath] Decimals on a model now compare as numbers. Read from XML, `1.50` did not equal `1.5`, and comparing `1E3` with a decimal literal failed with a PHP `ValueError`
 - [FHIRPath] A `time` on a model now equals the time literal it matches, such as `value = @T10:00:00`, which was always false
+- **[FHIRPath] Adding or subtracting months and years now stops at the end of a short month.** `@2026-01-31 + 1 month` is `2026-02-28`, where it used to be `2026-03-03` (#287)
+- **[FHIRPath] A time plus or minus a duration is now a time that wraps at midnight.** `@T23:00:00 + 2 hours` is `T01:00:00`; it used to be a dateTime on the current date. Adding days, weeks, months or years to a time throws an `EvaluationException` (#288)
+- [FHIRPath] Date arithmetic keeps fractions of a second as written. Adding one second to `00:00:00.500000` gave `00:00:01.000500` (#289)
+- [FHIRPath] Decimal seconds now count in date arithmetic, and a fraction shows even if the value had none: `@2014-06-15T10:30:00 + 1.5 seconds` is `2014-06-15T10:30:01.500` (#290)
+- [FHIRPath] Arithmetic on a dateTime without an offset no longer depends on PHP's default time zone. In `Australia/Melbourne`, `@2020-10-04T01:30:00 + 1 hour` gave `03:30:00` (#293)
+- [SDC] `$populate` no longer writes an invalid `valueTime` such as `T10:30:00` when an `initialExpression` returns a FHIRPath time. A time without seconds, which FHIR does not allow, is skipped with a warning
+- [Validation] A `calculatedExpression` or `answerExpression` that returns a calculated time, such as `@T10:00:00 + 30 minutes`, now matches the answer `10:30:00`
 - [FHIRPath] The rest of an expression after `conformsTo()` now reads the right node when the validator callback evaluates FHIRPath with the same service. `conformsTo('…') and name.exists()` used to look for `name` on the last node the callback evaluated
 
 ## [0.8.1] - 2026-12-04

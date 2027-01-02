@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ardenexal\FHIRTools\Component\Validation\Tests\Unit;
 
+use Ardenexal\FHIRTools\Component\Models\Primitive\FHIRTime;
 use Ardenexal\FHIRTools\Component\Models\R4\DataType\Expression;
 use Ardenexal\FHIRTools\Component\Models\R4\DataType\Extension;
 use Ardenexal\FHIRTools\Component\Models\R4\DataType\Quantity;
@@ -13,6 +14,7 @@ use Ardenexal\FHIRTools\Component\Models\R4\DataType\QuestionnaireResponseStatus
 use Ardenexal\FHIRTools\Component\Models\R4\Primitive\CodePrimitive;
 use Ardenexal\FHIRTools\Component\Models\R4\Primitive\IdPrimitive;
 use Ardenexal\FHIRTools\Component\Models\R4\Primitive\StringPrimitive;
+use Ardenexal\FHIRTools\Component\Models\R4\Primitive\TimePrimitive;
 use Ardenexal\FHIRTools\Component\Models\R4\Resource\Questionnaire\QuestionnaireItem;
 use Ardenexal\FHIRTools\Component\Models\R4\Resource\Questionnaire\QuestionnaireItemEnableWhen;
 use Ardenexal\FHIRTools\Component\Models\R4\Resource\QuestionnaireResource;
@@ -221,6 +223,23 @@ final class FHIRQuestionnaireValidatorCalculatedExpressionTest extends TestCase
         )));
 
         self::assertCount(0, $report->errors());
+    }
+
+    public function testCalculatedTimeIsComparedWithoutItsPrefix(): void
+    {
+        $questionnaire = new QuestionnaireResource(item: [new QuestionnaireItem(
+            linkId: 'end',
+            type: new QuestionnaireItemTypeType('time'),
+            readOnly: true,
+            extension: [self::calculated('@T23:30:00 + 1 hour')],
+        )]);
+        $end = static fn (string $time): QuestionnaireResponseItem => new QuestionnaireResponseItem(
+            linkId: 'end',
+            answer: [new QuestionnaireResponseItemAnswer(value: new TimePrimitive(value: FHIRTime::parse($time)))],
+        );
+
+        self::assertCount(0, $this->validator->validate($questionnaire, self::response($end('00:30:00')))->errors());
+        self::assertCount(1, $this->validator->validate($questionnaire, self::response($end('01:30:00')))->errors());
     }
 
     public function testVariableThatReadsTheClockDefersTheCheck(): void

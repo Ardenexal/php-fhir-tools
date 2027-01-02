@@ -400,6 +400,36 @@ final class FHIRQuestionnairePopulateServiceTest extends TestCase
         self::assertSame('M', $this->stringify($answerValue->code ?? null));
     }
 
+    public function testTimeItemTakesAFhirTime(): void
+    {
+        // FHIRPath writes a time as T10:30:00; the T would make the answer invalid FHIR.
+        $response = $this->populateWithPatient(FhirVersion::R4, [
+            $this->itemArray('start', 'time', '@T10:30:00'),
+            $this->itemArray('end', 'time', '@T10:30:00 + 45 minutes'),
+        ])->getResponse();
+        self::assertInstanceOf(QuestionnaireResponseResource::class, $response);
+
+        $json = json_decode(FHIRSerializationService::createDefault()->serializeToJson($response), true, flags: JSON_THROW_ON_ERROR);
+
+        self::assertSame(
+            [['linkId' => 'start', 'answer' => [['valueTime' => '10:30:00']]], ['linkId' => 'end', 'answer' => [['valueTime' => '11:15:00']]]],
+            array_map(static fn (array $item): array => ['linkId' => $item['linkId'], 'answer' => $item['answer']], $json['item']),
+        );
+    }
+
+    public function testTimeItemRejectsATimeWithoutSeconds(): void
+    {
+        $result = $this->populateWithPatient(FhirVersion::R4, [$this->itemArray('start', 'time', '@T10:30')]);
+
+        $response = $result->getResponse();
+        self::assertInstanceOf(QuestionnaireResponseResource::class, $response);
+        self::assertSame([], $response->item);
+
+        $issues = $result->getIssues();
+        self::assertNotNull($issues);
+        self::assertSame(['warning'], $this->issueSeverities($issues));
+    }
+
     public function testComplexItemRejectsAnswerOfTheWrongDatatype(): void
     {
         // A HumanName is an object but not a Quantity or a Coding: it must be a type mismatch (warning,
