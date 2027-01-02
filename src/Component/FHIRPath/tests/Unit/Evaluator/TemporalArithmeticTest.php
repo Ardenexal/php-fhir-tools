@@ -55,6 +55,21 @@ final class TemporalArithmeticTest extends TestCase
 
         yield 'no such hour' => ['2020-01-01T25:00:00', 1, 'day', null];
 
+        // An amount finer than the value is converted to its precision (#291)
+        yield 'just under a year of days' => ['2014', 364, 'day', '2014'];
+        yield 'a year of days in a leap year' => ['2016', 365, 'day', '2017'];
+        yield 'just over a year of weeks' => ['2014', 53, 'week', '2015'];
+        yield 'just under a year of months, subtracting' => ['2014', -11, 'month', '2014'];
+        yield 'the decimal part is dropped first' => ['2014', 11.9, 'month', '2014'];
+        yield 'just under a month of days' => ['2026-02', 29, 'day', '2026-02'];
+        yield 'a month of days, subtracting' => ['2026-02', -30, 'day', '2026-01'];
+        yield 'years are not converted' => ['2026-02', 1, 'year', '2027-02'];
+        yield 'dateTime with only a year' => ['2014T', 8_760, 'hour', '2015T'];
+        yield 'dateTime with only a day' => ['2014-06-15T', 23, 'hour', '2014-06-15T'];
+        yield 'dateTime with only an hour' => ['2014-06-15T10', -60, 'minute', '2014-06-15T09'];
+        yield 'dateTime with only minutes' => ['2014-06-15T10:30', 59_999, 'millisecond', '2014-06-15T10:30'];
+        yield 'time with only minutes' => ['T10:30', 60, 'second', 'T10:31'];
+
         // The years 0001 to 9999
         yield 'last day there is' => ['9999-12-30', 1, 'day', '9999-12-31'];
         yield 'time past the last day' => ['9999-12-31T23:59:59Z', 1, 'second', null];
@@ -88,6 +103,36 @@ final class TemporalArithmeticTest extends TestCase
         $this->expectExceptionMessage("A time takes hours, minutes, seconds or milliseconds, not '{$unit}'");
 
         TemporalArithmetic::add('T10:00:00', 1, $unit);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function unitsADateDoesNotTake(): iterable
+    {
+        foreach (['hour', 'minute', 'second', 'millisecond'] as $unit) {
+            yield $unit => [$unit];
+        }
+    }
+
+    #[DataProvider('unitsADateDoesNotTake')]
+    public function testADateRefusesAnHourOrShorter(string $unit): void
+    {
+        // Without the type, the same text can be a dateTime, which takes them
+        self::assertSame('2014', TemporalArithmetic::add('2014', 1, $unit));
+
+        $this->expectException(EvaluationException::class);
+        $this->expectExceptionMessage("A date takes years, months, weeks or days, not '{$unit}'");
+
+        TemporalArithmetic::add('2014', 1, $unit, isDate: true);
+    }
+
+    public function testAnImpossibleMonthIsAnError(): void
+    {
+        $this->expectException(EvaluationException::class);
+        $this->expectExceptionMessage("'2014-13-01' is not a date");
+
+        TemporalArithmetic::add('2014-13-01', 1, 'day');
     }
 
     public function testTheDefaultTimeZoneTakesNoPart(): void

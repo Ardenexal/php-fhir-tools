@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [FHIRPath] A Quantity without a UCUM code, or with a `comparator`, now compares element by element. `3 tablets` equals `3 tablets`, where the result used to be empty. `<10 mg` no longer equals `10 mg`
 - [FHIRPath] A number now compares with a quantity as one with the unit `'1'`, so `1 = 1 '1'` is true instead of empty. A quantity compared with anything else that is not a quantity is false, where it used to be empty
 - [FHIRPath] A string no longer equals a decimal: `'1' = 1.0` was true, although `'1' = 1` was false. If your raw arrays hold decimals as strings, compare them with `toDecimal()`
+- **[FHIRPath] A date no longer takes hours, minutes, seconds or milliseconds.** `Patient.birthDate + 12 hours` throws an `EvaluationException`. It used to ignore the hours, and `@2014-06-15 - 1 second` gave the day before. Use a dateTime, or drop the hours. Dates in raw arrays, and the text that `toDate()` returns, have no type, so there the hours are ignored
 - [FHIRPath] Adding or subtracting a duration returns empty when the result is outside the years 0001 to 9999. `@9999-12-31 + 1 day` used to return `10000-01-01`, and a very large number failed with a PHP exception
 - [FHIRPath] Close values are no longer taken as equal: `0.001 'g' = 1.0005 'mg'` and two instants less than a millisecond apart are now false
 
@@ -31,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [FHIRPath] A `time` on a model now equals the time literal it matches, such as `value = @T10:00:00`, which was always false
 - **[FHIRPath] Adding or subtracting months and years now stops at the end of a short month.** `@2026-01-31 + 1 month` is `2026-02-28`, where it used to be `2026-03-03` (#287)
 - **[FHIRPath] A time plus or minus a duration is now a time that wraps at midnight.** `@T23:00:00 + 2 hours` is `T01:00:00`; it used to be a dateTime on the current date. Adding days, weeks, months or years to a time throws an `EvaluationException` (#288)
+- **[FHIRPath] Arithmetic works on a year or a month on its own.** An amount finer than the date is converted first, with 365 days to a year and 30 days to a month, and the rest is dropped. `@2014 + 24 months` is `2016` and used to throw; `@2026-02 + 4 weeks` stays `2026-02` and used to be `2026-03` (#291)
+- [FHIRPath] Arithmetic works on a `time` element, such as an Observation's `valueTime`, and on a `dateTime` element that holds only a year. Both used to throw
 - [FHIRPath] Date arithmetic keeps fractions of a second as written. Adding one second to `00:00:00.500000` gave `00:00:01.000500` (#289)
 - [FHIRPath] Decimal seconds now count in date arithmetic, and a fraction shows even if the value had none: `@2014-06-15T10:30:00 + 1.5 seconds` is `2014-06-15T10:30:01.500` (#290)
 - [FHIRPath] Arithmetic on a dateTime without an offset no longer depends on PHP's default time zone. In `Australia/Melbourne`, `@2020-10-04T01:30:00 + 1 hour` gave `03:30:00` (#293)

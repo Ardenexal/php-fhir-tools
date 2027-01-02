@@ -1824,23 +1824,23 @@ final class FHIRPathEvaluator implements ExpressionVisitor
         $leftValue  = $this->normalizeValue($left->first());
         $rightValue = $this->normalizeValue($right->first());
 
-        // Unwrap FHIRPath date/time literal wrappers to plain strings so the
-        // is_string() check below and performDateArithmetic() receive bare ISO strings.
+        // Date, dateTime or time +/- duration. This comes before unwrapping, because a year on its own
+        // is only text once its type is gone.
+        if (($operator === TokenType::PLUS || $operator === TokenType::MINUS) && $rightQty !== null) {
+            $temporal = $this->temporalOperand($left->first(), $leftValue);
+
+            if ($temporal !== null) {
+                return $this->performDateArithmetic($temporal[0], $temporal[1], $rightQty, $operator);
+            }
+        }
+
+        // Unwrap FHIRPath date/time literal wrappers to plain strings.
         if ($leftValue instanceof FHIRPathTemporalTypeInterface) {
             $leftValue = $leftValue->getValue();
         }
 
         if ($rightValue instanceof FHIRPathTemporalTypeInterface) {
             $rightValue = $rightValue->getValue();
-        }
-
-        // Date/DateTime arithmetic: date +/- quantity (duration)
-        if (($operator === TokenType::PLUS || $operator === TokenType::MINUS)
-            && is_string($leftValue)
-            && $this->comparisonService->isDateTimeString($leftValue)
-            && $rightQty !== null
-        ) {
-            return $this->performDateArithmetic($leftValue, $rightQty, $operator);
         }
 
         // String concatenation via + operator (per FHIRPath spec, + works on strings too)
@@ -1873,6 +1873,45 @@ final class FHIRPathEvaluator implements ExpressionVisitor
         } catch (\DivisionByZeroError) {
             return Collection::empty();
         }
+    }
+
+    /**
+     * The left operand of date arithmetic: its ISO string, with a leading T for a time, and its FHIR type.
+     *
+     * Plain text counts when it reads as a date or time, with a null type, because raw arrays and the
+     * results of toDate() and toDateTime() carry none. A model element of another type does not count if it holds only a year or a time of day.
+     *
+     * @return array{string, string|null}|null Null when the operand is not a date, dateTime or time
+     */
+    private function temporalOperand(mixed $item, mixed $value): ?array
+    {
+        if ($value instanceof FHIRPathTemporalTypeInterface) {
+            return [$value->getValue(), $value->getTemporalTypeName()];
+        }
+
+        if (!is_string($value)) {
+            return null;
+        }
+
+        $type = match (true) {
+            $item instanceof FHIRTypedScalar => $item->fhirType,
+            is_object($item)                 => $this->fhirTypeOf($item),
+            default                          => null,
+        };
+
+        if ($this->comparisonService->isDateTimeString($value)) {
+            return [$value, $type];
+        }
+
+        if (preg_match('/^\d{4}$/', $value) === 1) {
+            return in_array($type, [null, 'date', 'dateTime'], true) ? [$value, $type] : null;
+        }
+
+        if (preg_match('/^([01]\d|2[0-4]):[0-5]\d(:([0-5]\d|60)(\.\d+)?)?$/', $value) === 1) {
+            return in_array($type, [null, 'time'], true) ? ['T' . $value, $type] : null;
+        }
+
+        return null;
     }
 
     /**
@@ -2114,9 +2153,10 @@ final class FHIRPathEvaluator implements ExpressionVisitor
      *
      * A result outside the years 0001 to 9999 is empty.
      *
+     * @param string|null                                                          $type     FHIR type of the value, if known
      * @param array{value: float, code: string, unit: string, system: string|null} $quantity
      */
-    private function performDateArithmetic(string $dateStr, array $quantity, TokenType $operator): Collection
+    private function performDateArithmetic(string $dateStr, ?string $type, array $quantity, TokenType $operator): Collection
     {
         $unitCode      = $quantity['code'];
         $canonicalUnit = self::DATE_UNIT_MAP[$unitCode] ?? null;
@@ -2127,7 +2167,7 @@ final class FHIRPathEvaluator implements ExpressionVisitor
         }
 
         $amount = $operator === TokenType::MINUS ? -$quantity['value'] : $quantity['value'];
-        $result = TemporalArithmetic::add(ltrim($dateStr, '@'), $amount, $canonicalUnit);
+        $result = TemporalArithmetic::add(ltrim($dateStr, '@'), $amount, $canonicalUnit, $type === 'date');
 
         return $result === null ? Collection::empty() : Collection::single($result);
     }

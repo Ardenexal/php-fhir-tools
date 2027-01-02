@@ -30,6 +30,17 @@ final class TemporalArithmetic
 
     private const DAY = 86_400_000_000;
 
+    /**
+     * Microseconds in each component, for an amount that is finer than the value. FHIRPath fixes a year
+     * at 365 days and a month at 30, whichever year or month the value names.
+     */
+    private const CONVERSION = [
+        'year'  => 365 * self::DAY,
+        'month' => 30  * self::DAY,
+        'week'  => 7   * self::DAY,
+        'day'   => self::DAY,
+    ] + self::MICROSECONDS;
+
     /** No sum with more days than this can end between the years 0001 and 9999. */
     private const MAX_DAYS = 3_660_000;
 
@@ -39,15 +50,20 @@ final class TemporalArithmetic
      * @param string $value  A date, dateTime or time; a time begins with `T`
      * @param float  $amount Negative to subtract. Only seconds and milliseconds use the decimal part
      * @param string $unit   One of year, month, week, day, hour, minute, second and millisecond
+     * @param bool   $isDate Whether the value is known to be a date. A dateTime without a time looks the same
      *
      * @return string|null The sum at the precision of the value, or null outside the years 0001 to 9999
      *
-     * @throws EvaluationException When the value is a time and the unit is a day or longer
+     * @throws EvaluationException When the value does not take the unit, or has an impossible month or day
      */
-    public static function add(string $value, float $amount, string $unit): ?string
+    public static function add(string $value, float $amount, string $unit, bool $isDate = false): ?string
     {
         if (preg_match(self::PATTERN, $value, $parts, PREG_UNMATCHED_AS_NULL) !== 1) {
             return null;
+        }
+
+        if ((int) ($parts['month'] ?? 1) < 1 || (int) ($parts['month'] ?? 1) > 12 || (int) ($parts['day'] ?? 1) < 1 || (int) ($parts['day'] ?? 1) > 31) {
+            throw new EvaluationException("'{$value}' is not a date", 0, 0);
         }
 
         $isTime = $parts['year'] === null;
@@ -56,9 +72,15 @@ final class TemporalArithmetic
             throw new EvaluationException("A time takes hours, minutes, seconds or milliseconds, not '{$unit}'", 0, 0);
         }
 
+        if ($isDate && isset(self::MICROSECONDS[$unit])) {
+            throw new EvaluationException("A date takes years, months, weeks or days, not '{$unit}'", 0, 0);
+        }
+
         if ($unit !== 'second' && $unit !== 'millisecond') {
             $amount = self::truncate($amount);
         }
+
+        [$amount, $unit] = self::toPrecision($amount, $unit, $parts);
 
         $microseconds = round($amount * (self::MICROSECONDS[$unit] ?? 0));
         $days         = $amount * match ($unit) {
@@ -93,6 +115,34 @@ final class TemporalArithmetic
         $date = self::addToDate($parts, (int) $months, (int) $days + $carry);
 
         return $date === null ? null : $date . $clock . $parts['offset'];
+    }
+
+    /**
+     * Converts an amount that is finer than the value to the value's last component, and drops the rest.
+     *
+     * @param array<array-key, string|null> $parts
+     *
+     * @return array{float, string}
+     */
+    private static function toPrecision(float $amount, string $unit, array $parts): array
+    {
+        $last = match (true) {
+            $parts['second'] !== null => 'millisecond',
+            $parts['minute'] !== null => 'minute',
+            $parts['hour']   !== null => 'hour',
+            $parts['day']    !== null => 'day',
+            $parts['month']  !== null => 'month',
+            default                   => 'year',
+        };
+
+        if (self::CONVERSION[$unit] >= self::CONVERSION[$last]) {
+            return [$amount, $unit];
+        }
+
+        // 12 months are a year, although 12 times 30 days are not
+        $converted = $unit === 'month' ? $amount / 12 : $amount * self::CONVERSION[$unit] / self::CONVERSION[$last];
+
+        return [self::truncate($converted), $last];
     }
 
     /**
