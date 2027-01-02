@@ -34,6 +34,6 @@ final class ConvertsToTimeFunction extends AbstractFunction
             return Collection::empty();
         }
 
-        return Collection::single(ToTimeFunction::tryConvert($input->first()) !== null);
+        return Collection::single(ToTimeFunction::tryConvert($context->normalizeValue($input->first())) !== null);
     }
 }

@@ -16,6 +16,7 @@ use PHPUnit\Framework\SkippedTest;
 use PHPUnit\Framework\TestCase;
 use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\FHIRPathEvaluator;
 use Ardenexal\FHIRTools\Component\FHIRPath\Type\FHIRPathDecimal;
+use Ardenexal\FHIRTools\Component\FHIRPath\Type\FHIRPathTemporalTypeInterface;
 
 /**
  * Official FHIR FHIRPath specification conformance test.
@@ -63,24 +64,9 @@ final class FHIRPathSpecificationTest extends TestCase
         'txTest03'                => self::NO_TERMINOLOGIES,
     ];
 
-    private const TIME_KEEPS_PREFIX = 'toString() of a time keeps its leading T';
-
     private const NO_CDA_INPUT = 'hasTemplateIdOf() is not implemented, and this suite cannot load the CDA input file';
 
     private const NO_TERMINOLOGIES = '%terminologies is not implemented';
-
-    /**
-     * Cases from the copied date arithmetic group that the engine does not pass yet, as above.
-     */
-    private const UNRELEASED_KNOWN_GAPS = [
-        'testDateTimeArithmeticSpec7'       => self::TIME_KEEPS_PREFIX,
-        'testDateTimeArithmeticSpec8'       => self::TIME_KEEPS_PREFIX,
-        'testDateTimeArithmeticSpec15'      => self::TIME_KEEPS_PREFIX,
-        'testDateTimeArithmeticPrecision1'  => self::TIME_KEEPS_PREFIX,
-        'testDateTimeArithmeticPrecision2'  => self::TIME_KEEPS_PREFIX,
-        'testDateTimeArithmeticPrecision11' => self::TIME_KEEPS_PREFIX,
-        'testDateTimeArithmeticPrecision16' => self::TIME_KEEPS_PREFIX,
-    ];
 
     private FHIRPathService $service;
 
@@ -125,8 +111,6 @@ final class FHIRPathSpecificationTest extends TestCase
     public static function provideUnreleasedTestCases(): iterable
     {
         foreach (self::readTestCases(FhirVersion::R5, dirname(__DIR__) . '/Fixtures/fhir-test-cases/date-time-arithmetic.xml') as $key => $case) {
-            $case[7] = self::UNRELEASED_KNOWN_GAPS[$key] ?? null;
-
             yield 'unreleased-' . $key => $case;
         }
     }
@@ -321,6 +305,8 @@ final class FHIRPathSpecificationTest extends TestCase
             $actual = $result->toArray()[$i];
             if ($actual instanceof FHIRPathDecimal) {
                 $actual = $actual->toFloat();
+            } elseif ($actual instanceof FHIRPathTemporalTypeInterface) {
+                $actual = $actual->getValue();
             }
 
             $expectedType  = $expected['type'];

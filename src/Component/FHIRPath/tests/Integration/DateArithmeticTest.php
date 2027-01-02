@@ -6,6 +6,10 @@ namespace Ardenexal\FHIRTools\Component\FHIRPath\Tests\Integration;
 
 use Ardenexal\FHIRTools\Component\FHIRPath\Exception\EvaluationException;
 use Ardenexal\FHIRTools\Component\FHIRPath\Service\FHIRPathService;
+use Ardenexal\FHIRTools\Component\FHIRPath\Type\FHIRPathDate;
+use Ardenexal\FHIRTools\Component\FHIRPath\Type\FHIRPathDateTime;
+use Ardenexal\FHIRTools\Component\FHIRPath\Type\FHIRPathTemporalTypeInterface;
+use Ardenexal\FHIRTools\Component\FHIRPath\Type\FHIRPathTime;
 use Ardenexal\FHIRTools\Component\Serialization\FHIRSerializationService;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -41,6 +45,52 @@ final class DateArithmeticTest extends TestCase
         foreach ($this->arrayAndModel($json) as $form => $resource) {
             self::assertSame([$expected], array_map(strval(...), (new FHIRPathService())->evaluate($expression, $resource)->toArray()), $form);
         }
+    }
+
+    /**
+     * @return iterable<string, array{string, string, FHIRPathTemporalTypeInterface}>
+     */
+    public static function resultTypes(): iterable
+    {
+        yield 'date' => [self::PATIENT, 'birthDate + 1 month', new FHIRPathDate('1974-02-28')];
+        yield 'dateTime with only a year' => [self::OBSERVATION, 'effective.start + 1 year', new FHIRPathDateTime('2015')];
+        yield 'instant' => [self::OBSERVATION, 'issued + 1 second', new FHIRPathDateTime('2020-01-01T00:00:01.500000Z')];
+        yield 'time' => [self::OBSERVATION, 'value + 1 hour', new FHIRPathTime('11:30:00')];
+        yield 'date literal' => [self::PATIENT, '@2014 + 1 year', new FHIRPathDate('2015')];
+        yield 'dateTime literal with only a year' => [self::PATIENT, '@2014T + 1 year', new FHIRPathDateTime('2015T')];
+    }
+
+    #[DataProvider('resultTypes')]
+    public function testTheResultHasTheTypeOfTheValue(string $json, string $expression, FHIRPathTemporalTypeInterface $expected): void
+    {
+        self::assertEquals([$expected], (new FHIRPathService())->evaluate($expression, $this->arrayAndModel($json)['model'])->toArray());
+    }
+
+    /**
+     * @return iterable<string, array{string, list<mixed>}>
+     */
+    public static function functionsOnDates(): iterable
+    {
+        yield 'type()' => ['(@2014 + 1 year).type().name', ['Date']];
+        yield 'toString() of a time' => ['(@T10:30 + 1 hour).toString()', ['11:30']];
+        yield 'toDateTime()' => ['(@2014-06-15 + 1 day).toDateTime()', ['2014-06-16']];
+        yield 'toDate()' => ['(@2014-06-15T10:00:00 + 1 day).toDate()', ['2014-06-16']];
+        yield 'toTime()' => ['(@T10:30 + 1 hour).toTime()', ['T11:30']];
+        yield 'toDate() on an element' => ['birthDate.toDate()', ['1974-01-31']];
+        yield 'convertsToDate()' => ['(today() + 1 day).convertsToDate()', [true]];
+        yield 'convertsToDateTime() on an element' => ['birthDate.convertsToDateTime()', [true]];
+        yield 'convertsToTime()' => ['@T10:30.convertsToTime()', [true]];
+        yield 'another sum' => ['@2014 + 1 year + 1 year = @2016', [true]];
+        yield 'comparison with text' => ["(@2014-06-15 + 1 day) = '2014-06-16'", [true]];
+    }
+
+    /**
+     * @param list<mixed> $expected
+     */
+    #[DataProvider('functionsOnDates')]
+    public function testFunctionsTakeDateObjects(string $expression, array $expected): void
+    {
+        self::assertSame($expected, (new FHIRPathService())->evaluate($expression, $this->arrayAndModel(self::PATIENT)['model'])->toArray());
     }
 
     public function testADateElementRefusesHours(): void

@@ -2145,7 +2145,7 @@ final class FHIRQuestionnaireValidator implements FHIRQuestionnaireValidatorInte
      * - Other items compare strings lexically, so the string '01' does not admit the answer '1'.
      *   This is why calculationComparable(), which reads any numeric text as a number, is not used.
      * - A FHIRPath time keeps its literal 'T' prefix (@T14:30:00), which the model spelling of a
-     *   time answer (14:30:00) lacks, so the prefix is dropped. Time arithmetic returns it as text.
+     *   time answer (14:30:00) lacks, so the prefix is dropped. toTime() returns it as text.
      * - Codings, Quantities, References, booleans and other values use normalizeValue() identity,
      *   as answerOption membership does.
      */

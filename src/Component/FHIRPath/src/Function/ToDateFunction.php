@@ -6,6 +6,7 @@ namespace Ardenexal\FHIRTools\Component\FHIRPath\Function;
 
 use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\Collection;
 use Ardenexal\FHIRTools\Component\FHIRPath\Evaluator\EvaluationContext;
+use Ardenexal\FHIRTools\Component\FHIRPath\Type\FHIRPathTemporalTypeInterface;
 
 /**
  * toDate(): Date
@@ -38,7 +39,7 @@ final class ToDateFunction extends AbstractFunction
             return Collection::empty();
         }
 
-        $result = self::tryConvert($input->first());
+        $result = self::tryConvert($context->normalizeValue($input->first()));
 
         return $result !== null ? Collection::single($result) : Collection::empty();
     }
@@ -51,6 +52,10 @@ final class ToDateFunction extends AbstractFunction
      */
     public static function tryConvert(mixed $value): ?string
     {
+        if ($value instanceof FHIRPathTemporalTypeInterface) {
+            $value = $value->getValue();
+        }
+
         if (!is_string($value)) {
             return null;
         }

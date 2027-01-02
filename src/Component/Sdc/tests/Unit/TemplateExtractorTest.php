@@ -99,6 +99,41 @@ final class TemplateExtractorTest extends TestCase
         }
     }
 
+    public function testACalculatedTimeIsWrittenAsAFhirTime(): void
+    {
+        $serializer    = FHIRSerializationService::createDefault(FhirVersion::R4);
+        $questionnaire = [
+            'resourceType' => 'Questionnaire',
+            'contained'    => [[
+                'resourceType' => 'Observation',
+                'id'           => 'obsTemplate',
+                'status'       => 'final',
+                'code'         => ['text' => 'end'],
+                '_valueTime'   => ['extension' => [[
+                    'url'         => 'http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-templateExtractValue',
+                    'valueString' => '@T10:30:00 + 45 minutes',
+                ]]],
+            ]],
+            'item' => [['linkId' => 'end', 'type' => 'group', 'extension' => [$this->templateExtract('#obsTemplate')]]],
+        ];
+        $response = $serializer->deserializeFromJson(
+            '{"resourceType": "QuestionnaireResponse", "status": "completed", "item": [{"linkId": "end"}]}',
+            QuestionnaireResponseResource::class,
+        );
+
+        $issues  = [];
+        $entries = (new TemplateExtractor(new FHIRPathService(), new PropertyMetadataProvider()))->extract(
+            $questionnaire,
+            $response,
+            new ExtractModelFactory(FhirVersion::R4),
+            new EvaluationContext(rootResource: $response, resourceNode: $response),
+            $serializer,
+            $issues,
+        );
+
+        self::assertStringContainsString('"valueTime":"11:15:00"', $serializer->serializeToJson($entries[0]['resource']));
+    }
+
     /**
      * Build a `templateExtract` complex extension pointing at a contained template.
      *
