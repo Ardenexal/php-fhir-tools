@@ -75,30 +75,12 @@ final class FHIRPathSpecificationTest extends TestCase
     private const UNRELEASED_KNOWN_GAPS = [
         'testDateTimeArithmeticSpec7'       => self::TIME_KEEPS_PREFIX,
         'testDateTimeArithmeticSpec8'       => self::TIME_KEEPS_PREFIX,
-        'testDateTimeArithmeticSpec9'       => self::PARTIAL_DATE,
-        'testDateTimeArithmeticSpec10'      => self::PARTIAL_DATE,
-        'testDateTimeArithmeticSpec11'      => self::PARTIAL_DATE,
-        'testDateTimeArithmeticSpec12'      => self::PARTIAL_DATE,
-        'testDateTimeArithmeticSpec14'      => self::PARTIAL_DATE,
         'testDateTimeArithmeticSpec15'      => self::TIME_KEEPS_PREFIX,
-        'testDateTimeArithmeticSpec16'      => self::PARTIAL_DATE,
-        'testDateTimeArithmeticSpec18'      => self::PARTIAL_DATE,
-        'testDateTimeArithmeticSpec19'      => self::PARTIAL_DATE,
         'testDateTimeArithmeticPrecision1'  => self::TIME_KEEPS_PREFIX,
         'testDateTimeArithmeticPrecision2'  => self::TIME_KEEPS_PREFIX,
-        'testDateTimeArithmeticPrecision8'  => self::PARTIAL_DATE,
-        'testDateTimeArithmeticPrecision9'  => self::PARTIAL_DATE,
         'testDateTimeArithmeticPrecision11' => self::TIME_KEEPS_PREFIX,
         'testDateTimeArithmeticPrecision16' => self::TIME_KEEPS_PREFIX,
-        'testDateTimeArithmeticUnits1'      => self::DATE_TAKES_HOURS,
-        'testDateTimeArithmeticUnits2'      => self::DATE_TAKES_HOURS,
-        'testDateTimeArithmeticUnits3'      => self::DATE_TAKES_HOURS,
-        'testDateTimeArithmeticUnits4'      => self::DATE_TAKES_HOURS,
     ];
-
-    private const PARTIAL_DATE = 'the amount is not converted to the precision of the date (#291)';
-
-    private const DATE_TAKES_HOURS = 'a date takes hours, minutes and seconds instead of refusing them';
 
     private FHIRPathService $service;
 
