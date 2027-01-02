@@ -2145,7 +2145,7 @@ final class FHIRQuestionnaireValidator implements FHIRQuestionnaireValidatorInte
      * - Other items compare strings lexically, so the string '01' does not admit the answer '1'.
      *   This is why calculationComparable(), which reads any numeric text as a number, is not used.
      * - A FHIRPath time keeps its literal 'T' prefix (@T14:30:00), which the model spelling of a
-     *   time answer (14:30:00) lacks, so the prefix is dropped.
+     *   time answer (14:30:00) lacks, so the prefix is dropped. Time arithmetic returns it as text.
      * - Codings, Quantities, References, booleans and other values use normalizeValue() identity,
      *   as answerOption membership does.
      */
@@ -2165,7 +2165,7 @@ final class FHIRQuestionnaireValidator implements FHIRQuestionnaireValidatorInte
         }
 
         if (\is_string($value)) {
-            return 's:' . $value;
+            return 's:' . self::withoutTimePrefix($value);
         }
 
         if ($value instanceof \Stringable && !$this->isComplexAnswerValue($value)) {
@@ -2916,7 +2916,7 @@ final class FHIRQuestionnaireValidator implements FHIRQuestionnaireValidatorInte
         }
 
         if (\is_int($value) || \is_float($value) || \is_string($value) || $value instanceof \Stringable) {
-            $string = (string) $value;
+            $string = self::withoutTimePrefix((string) $value);
             $number = $this->canonicalDecimal($string);
 
             return $number !== null ? ['number', $number] : ['text', $string];
@@ -2938,6 +2938,14 @@ final class FHIRQuestionnaireValidator implements FHIRQuestionnaireValidatorInte
         $unit = \is_scalar($code) || $code instanceof \Stringable ? (string) $code : '';
 
         return ['quantity', trim($number . ' ' . $unit)];
+    }
+
+    /**
+     * Drops the `T` that FHIRPath puts before a time and a FHIR time does not have.
+     */
+    private static function withoutTimePrefix(string $value): string
+    {
+        return preg_match('/^T\d{2}:\d{2}/', $value) === 1 ? substr($value, 1) : $value;
     }
 
     /**

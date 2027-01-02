@@ -41,17 +41,18 @@ use Ardenexal\FHIRTools\Component\FHIRPath\Type\FHIRPathDecimal;
 final class FHIRPathSpecificationTest extends TestCase
 {
     /**
+     * R4 cases whose expected result is wrong in the pinned release, as below.
+     */
+    private const R4_KNOWN_GAPS = [
+        'testPlusDate19' => 'the file drops 0.1 seconds; HL7 corrected it on 1 January 2027, after release 1.9.2',
+    ];
+
+    /**
      * R5 cases the engine does not pass yet, by test name, with the reason.
      *
      * Each still runs, and fails once it passes, so an entry cannot outlive the gap it describes.
      */
     private const R5_KNOWN_GAPS = [
-        'testPlusDate19'          => 'adding 0.1 seconds to a dateTime leaves it unchanged',
-        'testPlusTime1'           => self::TIME_BECOMES_DATE_TIME,
-        'testPlusTime2'           => self::TIME_BECOMES_DATE_TIME,
-        'testPlusTime3'           => self::TIME_BECOMES_DATE_TIME,
-        'testMinus7'              => self::TIME_BECOMES_DATE_TIME,
-        'testMinus8'              => self::TIME_BECOMES_DATE_TIME,
         'testLogEmpty3'           => 'log() with an empty base does not return empty',
         'testPolymorphicsC'       => 'lenient access to a choice variant such as valueQuantity is not supported',
         'testHasTemplateId1'      => self::NO_CDA_INPUT,
@@ -62,7 +63,7 @@ final class FHIRPathSpecificationTest extends TestCase
         'txTest03'                => self::NO_TERMINOLOGIES,
     ];
 
-    private const TIME_BECOMES_DATE_TIME = 'time arithmetic returns a dateTime on the current date (#288)';
+    private const TIME_KEEPS_PREFIX = 'toString() of a time keeps its leading T';
 
     private const NO_CDA_INPUT = 'hasTemplateIdOf() is not implemented, and this suite cannot load the CDA input file';
 
@@ -72,48 +73,32 @@ final class FHIRPathSpecificationTest extends TestCase
      * Cases from the copied date arithmetic group that the engine does not pass yet, as above.
      */
     private const UNRELEASED_KNOWN_GAPS = [
-        'testDateTimeArithmeticSpec4'       => self::MONTH_END,
-        'testDateTimeArithmeticSpec6'       => self::DECIMAL_SECONDS,
-        'testDateTimeArithmeticSpec7'       => self::TIME_BECOMES_DATE_TIME,
-        'testDateTimeArithmeticSpec8'       => self::TIME_BECOMES_DATE_TIME,
+        'testDateTimeArithmeticSpec7'       => self::TIME_KEEPS_PREFIX,
+        'testDateTimeArithmeticSpec8'       => self::TIME_KEEPS_PREFIX,
         'testDateTimeArithmeticSpec9'       => self::PARTIAL_DATE,
         'testDateTimeArithmeticSpec10'      => self::PARTIAL_DATE,
         'testDateTimeArithmeticSpec11'      => self::PARTIAL_DATE,
         'testDateTimeArithmeticSpec12'      => self::PARTIAL_DATE,
         'testDateTimeArithmeticSpec14'      => self::PARTIAL_DATE,
-        'testDateTimeArithmeticSpec15'      => self::TIME_BECOMES_DATE_TIME,
+        'testDateTimeArithmeticSpec15'      => self::TIME_KEEPS_PREFIX,
         'testDateTimeArithmeticSpec16'      => self::PARTIAL_DATE,
         'testDateTimeArithmeticSpec18'      => self::PARTIAL_DATE,
         'testDateTimeArithmeticSpec19'      => self::PARTIAL_DATE,
-        'testDateTimeArithmeticPrecision1'  => self::TIME_BECOMES_DATE_TIME,
-        'testDateTimeArithmeticPrecision2'  => self::TIME_BECOMES_DATE_TIME,
+        'testDateTimeArithmeticPrecision1'  => self::TIME_KEEPS_PREFIX,
+        'testDateTimeArithmeticPrecision2'  => self::TIME_KEEPS_PREFIX,
         'testDateTimeArithmeticPrecision8'  => self::PARTIAL_DATE,
         'testDateTimeArithmeticPrecision9'  => self::PARTIAL_DATE,
-        'testDateTimeArithmeticPrecision11' => self::TIME_BECOMES_DATE_TIME,
-        'testDateTimeArithmeticPrecision12' => self::DECIMAL_SECONDS,
-        'testDateTimeArithmeticPrecision13' => self::DECIMAL_SECONDS,
-        'testDateTimeArithmeticPrecision14' => self::DECIMAL_SECONDS,
-        'testDateTimeArithmeticPrecision16' => self::TIME_BECOMES_DATE_TIME,
+        'testDateTimeArithmeticPrecision11' => self::TIME_KEEPS_PREFIX,
+        'testDateTimeArithmeticPrecision16' => self::TIME_KEEPS_PREFIX,
         'testDateTimeArithmeticUnits1'      => self::DATE_TAKES_HOURS,
         'testDateTimeArithmeticUnits2'      => self::DATE_TAKES_HOURS,
         'testDateTimeArithmeticUnits3'      => self::DATE_TAKES_HOURS,
         'testDateTimeArithmeticUnits4'      => self::DATE_TAKES_HOURS,
-        'testDateTimeArithmeticUnits6'      => self::TIME_BECOMES_DATE_TIME,
-        'testDateTimeArithmeticUnits7'      => self::TIME_BECOMES_DATE_TIME,
-        'testDateTimeArithmeticUnits8'      => self::TIME_BECOMES_DATE_TIME,
-        'testDateTimeArithmeticEmpty1'      => self::YEAR_RANGE,
-        'testDateTimeArithmeticEmpty2'      => self::YEAR_RANGE,
     ];
-
-    private const MONTH_END = 'a month end rolls over into the next month (#287)';
-
-    private const DECIMAL_SECONDS = 'fractions of a second are dropped (#290)';
 
     private const PARTIAL_DATE = 'the amount is not converted to the precision of the date (#291)';
 
     private const DATE_TAKES_HOURS = 'a date takes hours, minutes and seconds instead of refusing them';
-
-    private const YEAR_RANGE = 'a result outside the years 0001 to 9999 is not empty';
 
     private FHIRPathService $service;
 
@@ -129,7 +114,11 @@ final class FHIRPathSpecificationTest extends TestCase
      */
     public static function provideR4TestCases(): iterable
     {
-        return self::readTestCases(FhirVersion::R4);
+        foreach (self::readTestCases(FhirVersion::R4) as $key => $case) {
+            $case[7] = self::R4_KNOWN_GAPS[$key] ?? null;
+
+            yield $key => $case;
+        }
     }
 
     /**
