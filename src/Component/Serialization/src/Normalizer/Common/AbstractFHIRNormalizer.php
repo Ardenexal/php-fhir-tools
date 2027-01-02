@@ -749,8 +749,11 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
     }
 
     /**
-     * Whether a JSON `_x` object carries element data for its primitive: an `id`, an extension
-     * list, or both. An object with only an `id` is still a whole element (#276).
+     * Whether a JSON `_x` object carries element data for its primitive: an `id`, an `extension`,
+     * or both. An object with only an `id` is still a whole element (#276).
+     *
+     * An `extension` of any shape counts, `null` included, so that {@see self::writePrimitiveElementData()}
+     * sees a malformed one and refuses it instead of it being skipped here (#279).
      *
      * @phpstan-assert-if-true array<mixed> $extData
      */
@@ -760,8 +763,7 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
             return false;
         }
 
-        return (isset($extData['extension']) && is_array($extData['extension']))
-            || isset($extData['id']);
+        return array_key_exists('extension', $extData) || isset($extData['id']);
     }
 
     /**
@@ -769,16 +771,18 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
      *
      * @param array<mixed>         $extData
      * @param array<string, mixed> $context
+     *
+     * @throws FHIRSerializationException when `id` is an object or array, or `extension` is not an array of objects
      */
     private function writePrimitiveElementData(object $primitive, array $extData, ?string $format, array $context): void
     {
         // A class with no `id` or `extension` property is skipped by writeValue itself.
-        $accessor = self::modelAccessor();
+        $accessor  = self::modelAccessor();
+        $ownerType = $this->findFHIRPrimitiveAttribute($primitive::class)->primitiveType ?? $primitive::class;
 
         if (isset($extData['id'])) {
             // Read as an element's `id` is everywhere else: a number or boolean is cast to text, and
             // an object or array is refused.
-            $ownerType = $this->findFHIRPrimitiveAttribute($primitive::class)->primitiveType ?? $primitive::class;
             self::assertPrimitiveIsSimpleValue('id', $extData['id'], $ownerType);
 
             if (is_scalar($extData['id'])) {
@@ -786,7 +790,8 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
             }
         }
 
-        if (isset($extData['extension']) && is_array($extData['extension'])) {
+        if (array_key_exists('extension', $extData)) {
+            self::assertExtensionListShape($extData['extension'], $ownerType);
             $accessor->writeValue($primitive, 'extension', $this->denormalizeExtensionArray($extData['extension'], $format, $context));
         }
     }
@@ -1560,7 +1565,7 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
      * property would instead fail with an opaque type error.
      *
      * This is a shape error, so it is refused like {@see self::assertRepeatingElementIsArray()} and
-     * {@see self::assertComplexPropertyIsNotNull()} rather than recorded for validation the way
+     * {@see self::assertIsJsonObject()} rather than recorded for validation the way
      * malformed `boolean` text is. The message follows the reference validator's "The property …
      * must be a simple value, not an Object".
      *
@@ -1587,7 +1592,8 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
      *
      * A repeating property of any kind must be a JSON array. A primitive or scalar property must
      * also hold simple values: the value itself when single-valued, each item when repeating, with
-     * `null` allowed as an item. Single-valued complex properties are checked where they are read.
+     * `null` allowed as an item. Any other property must hold JSON objects in the same way, except
+     * that `null` is not allowed as an item.
      *
      * @throws FHIRSerializationException when the value has the wrong JSON shape
      */
@@ -1602,6 +1608,12 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
         }
 
         if ($meta->propertyKind !== 'primitive' && $meta->propertyKind !== 'scalar') {
+            if ($meta->isArray) {
+                self::assertItemsAreJsonObjects($elementName, $value, $ownerType);
+            } elseif (in_array($meta->propertyKind, ['complex', 'backbone', 'resource'], true)) {
+                self::assertIsJsonObject($elementName, $value, $ownerType);
+            }
+
             return;
         }
 
@@ -1621,20 +1633,91 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
     }
 
     /**
-     * Check the JSON shape of a choice variant before it is read, when the variant is a primitive.
+     * Check the JSON shape of an `extension` that is read outside the property loop, and so past
+     * {@see self::assertJsonPropertyShape()}: a typed complex extension's, or a primitive's.
+     *
+     * @phpstan-assert list<mixed> $value
+     *
+     * @throws FHIRSerializationException when $value is not an array of JSON objects
+     */
+    protected static function assertExtensionListShape(mixed $value, string $ownerType): void
+    {
+        self::assertRepeatingElementIsArray('extension', $value, $ownerType);
+        self::assertItemsAreJsonObjects('extension', $value, $ownerType);
+    }
+
+    /**
+     * Reject a repeating complex element holding an item that is not a JSON object (#279).
+     *
+     * Unguarded, `"extension": ["x"]` reached the model as a string, and validation then failed with
+     * a `TypeError` on it.
+     *
+     * @throws FHIRSerializationException when an item is a bare value, null or an array
+     */
+    private static function assertItemsAreJsonObjects(string $elementName, mixed $items, string $ownerType): void
+    {
+        if (!is_array($items)) {
+            return;
+        }
+
+        foreach ($items as $index => $item) {
+            self::assertIsJsonObject($elementName, $item, $ownerType, $index);
+        }
+    }
+
+    /**
+     * Reject anything but a JSON object where a complex element belongs.
+     *
+     * The HL7 Java reference validator reports "The property maritalStatus must be an Object, not a
+     * Primitive property (at Patient.maritalStatus)". For one item of a list it says "must be an
+     * Array" instead, which names the wrong shape, so the wording for a single element is used there
+     * too, with the item's index.
+     *
+     * Two values pass that are not JSON objects as decoded. `[]` is also what `{}` decodes to, and
+     * validation reports an empty element under `ele-1`. A model object is a sub-extension that a
+     * typed complex extension already read and hands back to the generic read.
+     *
+     * @param int|string|null $index the item's position when the element repeats, null when it does not
+     *
+     * @throws FHIRSerializationException when $value is a bare value, null or a JSON array
+     */
+    private static function assertIsJsonObject(string $elementName, mixed $value, string $ownerType, int|string|null $index = null): void
+    {
+        if (is_object($value) || (is_array($value) && ($value === [] || !array_is_list($value)))) {
+            return;
+        }
+
+        $found = match (true) {
+            $value === null  => 'a Null',
+            is_array($value) => 'an Array',
+            default          => 'a Primitive property',
+        };
+        $position = $index === null ? '' : sprintf('[%s]', $index);
+
+        throw FHIRConformanceViolationException::inFormat('json', sprintf('The property %1$s must be an Object, not %2$s (at %3$s.%1$s%4$s)', $elementName, $found, self::shortTypeName($ownerType), $position));
+    }
+
+    /**
+     * Check the JSON shape of a choice variant before it is read.
      *
      * $phpType is the variant's PHP type: a builtin (`bool`, `int`, `string`) for the variants
-     * generated as bare scalars, or a primitive wrapper class. Complex variants are left alone.
+     * generated as bare scalars, a primitive wrapper class, or a complex type. The first two must
+     * hold a simple value and the last a JSON object.
      *
      * @param string $jsonKey the variant's JSON name, such as `valueString`
      *
-     * @throws FHIRSerializationException when a primitive variant holds a JSON object or array
+     * @throws FHIRSerializationException when a primitive variant holds a JSON object or array, or a
+     *                                    complex variant anything but a JSON object
      */
     protected function assertJsonChoiceVariantShape(string $jsonKey, string $phpType, mixed $value, string $ownerType): void
     {
         if ($this->isBuiltinType($phpType) || $this->hasFHIRPrimitiveAttribute($phpType)) {
             self::assertPrimitiveIsSimpleValue($jsonKey, $value, $ownerType);
+
+            return;
         }
+
+        self::assertIsJsonObject($jsonKey, $value, $ownerType);
     }
 
     /**
@@ -1651,28 +1734,6 @@ abstract class AbstractFHIRNormalizer implements FHIRNormalizerInterface, Serial
     protected static function isEmptyXmlElement(mixed $value): bool
     {
         return $value === [] || (is_string($value) && trim($value) === '');
-    }
-
-    /**
-     * Reject a complex-valued JSON property supplied as `null`.
-     *
-     * FHIR JSON has no null for a complex element: an element is either present as an object or
-     * absent. The HL7 Java reference validator reports the null as an error ("The property meta must
-     * be an Object, not a Null (at Bundle.meta)") rather than reading it, so accepting it leniently
-     * would make us pass documents the oracle rejects.
-     *
-     * This is deliberately *not* applied on the primitive path: FHIR legitimately uses `null`
-     * placeholders inside a primitive array to align it with its `_x` extension array.
-     *
-     * @throws FHIRSerializationException when $value is null
-     */
-    protected static function assertComplexPropertyIsNotNull(string $elementName, mixed $value, string $ownerType): void
-    {
-        if ($value !== null) {
-            return;
-        }
-
-        throw FHIRConformanceViolationException::inFormat('json', sprintf('The property %s must be an Object, not a Null (at %s.%s)', $elementName, self::shortTypeName($ownerType), $elementName));
     }
 
     /**
