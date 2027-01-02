@@ -291,6 +291,79 @@ final class ValueEqualityTest extends TestCase
     }
 
     /**
+     * A choice element stores its decimal as plain text, which need not have a decimal point.
+     *
+     * @return iterable<string, array{string, list<mixed>}>
+     */
+    public static function choiceDecimals(): iterable
+    {
+        yield 'a decimal literal' => ['item[0].answer.value = 10.0', [true]];
+        yield 'an integer literal' => ['item[0].answer.value = 10', [true]];
+        yield 'another number' => ['item[0].answer.value = 11', [false]];
+        yield 'in' => ['item[0].answer.value in (10.0)', [true]];
+        yield 'distinct' => ['item.take(2).answer.value.distinct().count()', [1]];
+        yield 'the type' => ['item[0].answer.value is decimal', [true]];
+        yield 'text that looks like a number' => ['item[2].answer.value = 10', [false]];
+        yield 'an exponent' => ['item[3].answer.value = 1000', [true]];
+    }
+
+    /**
+     * @param list<mixed> $expected
+     */
+    #[DataProvider('choiceDecimals')]
+    public function testDecimalsInAChoiceElementCompareAsNumbers(string $expression, array $expected): void
+    {
+        $xml = '<QuestionnaireResponse xmlns="http://hl7.org/fhir"><status value="completed"/>';
+        foreach (['<valueDecimal value="10"/>', '<valueDecimal value="10.0"/>', '<valueString value="10"/>', '<valueDecimal value="1E3"/>'] as $index => $value) {
+            $xml .= '<item><linkId value="' . $index . '"/><answer>' . $value . '</answer></item>';
+        }
+
+        $model = FHIRSerializationService::createDefault(FhirVersion::R4)->deserialize($xml . '</QuestionnaireResponse>');
+
+        self::assertSame($expected, (new FHIRPathService())->evaluate($expression, $model)->toArray());
+    }
+
+    /**
+     * The generated models of each version describe their choice elements themselves.
+     *
+     * @return iterable<string, array{FhirVersion, string, string}>
+     */
+    public static function choiceElementsByVersion(): iterable
+    {
+        foreach ([FhirVersion::R4, FhirVersion::R4B, FhirVersion::R5] as $version) {
+            yield "answer in {$version->name}" => [$version, '{"resourceType": "QuestionnaireResponse", "status": "completed", "item": [{"linkId": "1", "answer": [{"valueDecimal": 10}]}]}', 'item.answer.value'];
+            yield "extension in {$version->name}" => [$version, '{"resourceType": "Patient", "extension": [{"url": "urn:x", "valueDecimal": 10}]}', 'extension.value'];
+            yield "parameter in {$version->name}" => [$version, '{"resourceType": "Parameters", "parameter": [{"name": "x", "valueDecimal": 10}]}', 'parameter.value'];
+        }
+    }
+
+    #[DataProvider('choiceElementsByVersion')]
+    public function testAWholeNumberDecimalIsADecimalInEveryVersion(FhirVersion $version, string $json, string $path): void
+    {
+        $model = FHIRSerializationService::createDefault($version)->deserialize($json);
+
+        self::assertSame([true], (new FHIRPathService())->evaluate("{$path} = 10.0 and {$path} is decimal", $model)->toArray());
+    }
+
+    public function testObjectsOfDifferentPhpClassesAreNotEqual(): void
+    {
+        $values = ['x' => [
+            new class ('a') {
+                public function __construct(public string $value)
+                {
+                }
+            },
+            new class ('a') {
+                public function __construct(public string $value)
+                {
+                }
+            },
+        ]];
+
+        self::assertSame([false], (new FHIRPathService())->evaluate('x[0] = x[1]', $values)->toArray());
+    }
+
+    /**
      * A generated extension class holds its value as `valueString` and as the inherited `value`.
      */
     public function testAGeneratedExtensionClassEqualsAPlainExtension(): void

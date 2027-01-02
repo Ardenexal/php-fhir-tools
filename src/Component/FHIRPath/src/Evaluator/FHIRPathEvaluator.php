@@ -1269,10 +1269,9 @@ final class FHIRPathEvaluator implements ExpressionVisitor
      * against the available variants from the #[FhirProperty] attribute.
      *
      * For unambiguous PHP scalar types (bool, int, float), returns the first matching
-     * variant's fhirType. For PHP strings, applies a targeted heuristic: if the string is
-     * numeric with a decimal point AND the choice has a 'decimal' variant, returns 'decimal'.
-     * This handles the case where FHIR decimal values are stored as precision-preserving
-     * PHP strings in generated models (phpType: 'string' for fhirType: 'decimal').
+     * variant's fhirType. A numeric PHP string is a decimal when the choice has a 'decimal'
+     * variant, whether or not it has a decimal point or an exponent: generated models store
+     * decimals as precision-preserving strings and every other text type as an object.
      *
      * Returns null when the type cannot be determined unambiguously.
      *
@@ -1298,11 +1297,10 @@ final class FHIRPathEvaluator implements ExpressionVisitor
             }
         }
 
-        // Heuristic for decimal: FHIR decimal values are stored as precision-preserving
-        // PHP strings (phpType: 'string') to avoid float rounding errors. Detect them by
-        // checking that the string is numeric with a decimal point AND a decimal variant
-        // exists. Plain integer strings ('42') are excluded to avoid false-positives.
-        if (is_string($value) && str_contains($value, '.') && is_numeric($value)) {
+        // FHIR decimal values are stored as precision-preserving PHP strings (phpType: 'string') to
+        // avoid float rounding errors. Every other text type of a choice element is a primitive object,
+        // so a bare numeric string is a decimal, with or without a decimal point.
+        if (is_string($value) && is_numeric($value)) {
             foreach ($variants as $variant) {
                 if ($variant->fhirType === 'decimal') {
                     return 'decimal';
